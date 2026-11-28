@@ -119,13 +119,16 @@ export default function TeamProfileView({
     );
   }
 
-  const teamName = selectedTeam.pit?.teamName || selectedTeam.timestone?.name || '';
+  const teamName = selectedTeam.pit?.teamName || selectedTeam.toa?.teamName || selectedTeam.timestone?.name || '';
   const roleMeta = detectRobotRole(selectedTeam);
   const cls = classificationByTeam.get(selectedTeam.team);
   const activeTag: PickTag = pickTags[selectedTeam.team] || 'none';
   const photoCount = selectedTeam.pit?.photos?.length ?? 0;
   const tsMetric = selectedTeam.timestone;
-  const hasOpr = tsMetric?.opr !== null && tsMetric?.opr !== undefined;
+  const boprMetric = selectedTeam.bopr;
+  const toaMetric = selectedTeam.toa;
+  const crossCheck = selectedTeam.crossCheck;
+  const hasBopr = Boolean(boprMetric || (tsMetric?.opr !== null && tsMetric?.opr !== undefined));
 
   const pitTabLabel = photoCount > 0 ? `Pit & Fotos (${photoCount})` : selectedTeam.pit ? 'Pit & Fotos ✓' : 'Pit & Fotos';
   const compareTabLabel = compareTeam ? `vs #${compareTeam.team}` : 'Comparar 1v1';
@@ -133,8 +136,8 @@ export default function TeamProfileView({
   const activeWeights = SCORING_PROFILES[scoringProfile].weights;
   const charBars: { label: string; val: number; weightPct: number; color: string }[] = cls
     ? [
-      { label: 'Ofensiva (EPA/OPR)', val: cls.breakdown.offensive, weightPct: Math.round(activeWeights.offensive * 100), color: '#A855F7' },
-      { label: 'Defensa (DPR/Garden)', val: cls.breakdown.defensive, weightPct: Math.round(activeWeights.defensive * 100), color: '#10B981' },
+      { label: 'Ofensiva (EPA/BOPR)', val: cls.breakdown.offensive, weightPct: Math.round(activeWeights.offensive * 100), color: '#A855F7' },
+      { label: 'Defensa (BDPR/Garden)', val: cls.breakdown.defensive, weightPct: Math.round(activeWeights.defensive * 100), color: '#10B981' },
       { label: 'Autónomo', val: cls.breakdown.auto, weightPct: Math.round(activeWeights.auto * 100), color: '#38BDF8' },
       { label: 'Confiabilidad', val: cls.breakdown.reliability, weightPct: Math.round(activeWeights.reliability * 100), color: '#60A5FA' },
       { label: 'Disciplina', val: cls.breakdown.discipline, weightPct: Math.round(activeWeights.discipline * 100), color: '#FFD166' },
@@ -427,23 +430,27 @@ export default function TeamProfileView({
               </div>
             </div>
 
-            {hasOpr && tsMetric ? (
+            {hasBopr ? (
               <div style={{ background: 'var(--bg-carbon)', border: '1px solid var(--border-steel)', borderRadius: '6px', padding: '10px 12px' }}>
                 <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                  OPR / DPR / CCWM
+                  BOPR / BDPR / BCCWM {boprMetric ? `(λ=${boprMetric.lambdaUsed})` : ''}
                 </div>
                 <div style={{ fontSize: '16px', fontWeight: 900, marginTop: '4px', display: 'flex', gap: '6px', alignItems: 'baseline', flexWrap: 'wrap' }}>
-                  <span style={{ color: '#7DD3FC' }}>{tsMetric.opr!.toFixed(1)}</span>
+                  <span style={{ color: '#7DD3FC' }}>{(boprMetric?.bopr ?? tsMetric?.opr ?? 0).toFixed(1)}</span>
                   <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>/</span>
-                  <span style={{ color: '#34D399' }}>{(tsMetric.dpr ?? 0).toFixed(1)}</span>
+                  <span style={{ color: '#34D399' }}>{(boprMetric?.bdpr ?? tsMetric?.dpr ?? 0).toFixed(1)}</span>
                   <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>/</span>
-                  <span style={{ color: (tsMetric.ccwm ?? 0) >= 0 ? 'var(--accent-amber)' : 'var(--rag-coral)' }}>
-                    {(tsMetric.ccwm ?? 0) >= 0 ? '+' : ''}
-                    {(tsMetric.ccwm ?? 0).toFixed(1)}
+                  <span style={{ color: (boprMetric?.bccwm ?? tsMetric?.ccwm ?? 0) >= 0 ? 'var(--accent-amber)' : 'var(--rag-coral)' }}>
+                    {(boprMetric?.bccwm ?? tsMetric?.ccwm ?? 0) >= 0 ? '+' : ''}
+                    {(boprMetric?.bccwm ?? tsMetric?.ccwm ?? 0).toFixed(1)}
                   </span>
                 </div>
                 <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                  Off {tsMetric.rankOff ? `#${tsMetric.rankOff}` : '—'} · Def {tsMetric.rankDef ? `#${tsMetric.rankDef}` : '—'}
+                  Off {boprMetric?.bRankOff ? `#${boprMetric.bRankOff}` : tsMetric?.rankOff ? `#${tsMetric.rankOff}` : '—'} · Def{' '}
+                  {boprMetric?.bRankDef ? `#${boprMetric.bRankDef}` : tsMetric?.rankDef ? `#${tsMetric.rankDef}` : '—'}
+                  {boprMetric?.autoBopr != null && boprMetric?.teleBopr != null
+                    ? ` · A ${boprMetric.autoBopr.toFixed(1)} / T ${boprMetric.teleBopr.toFixed(1)}`
+                    : ''}
                 </div>
               </div>
             ) : (
@@ -458,6 +465,25 @@ export default function TeamProfileView({
                 </div>
                 <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
                   Control Flor {selectedTeam.flowerControlPct.toFixed(0)}%
+                </div>
+              </div>
+            )}
+
+            {toaMetric && (
+              <div style={{ background: 'var(--bg-carbon)', border: '1px solid rgba(251, 146, 60, 0.35)', borderRadius: '6px', padding: '10px 12px' }}>
+                <div style={{ fontSize: '10px', color: '#FB923C', fontWeight: 800, textTransform: 'uppercase' }}>
+                  TOA Oficial #{toaMetric.rank} ({toaMetric.wins}-{toaMetric.losses}-{toaMetric.ties})
+                </div>
+                <div style={{ fontSize: '16px', fontWeight: 900, marginTop: '4px', display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+                  <span style={{ color: '#FDBA74' }}>npOPR {toaMetric.toaNpOpr.toFixed(1)}</span>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>OPR {toaMetric.toaOpr.toFixed(1)}</span>
+                </div>
+                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                  RP {toaMetric.rp} · High {toaMetric.highScore}
+                  {crossCheck?.deltaBoprVsToa !== null && crossCheck?.deltaBoprVsToa !== undefined
+                    ? ` · ΔBOPR ${crossCheck.deltaBoprVsToa >= 0 ? '+' : ''}${crossCheck.deltaBoprVsToa.toFixed(1)}`
+                    : ''}
+                  {crossCheck && crossCheck.biasTag !== 'sin_cruce' ? ` (${crossCheck.biasTag})` : ''}
                 </div>
               </div>
             )}
@@ -1008,21 +1034,37 @@ export default function TeamProfileView({
                       rightVal: classificationByTeam.get(compareTeam.team)?.score ?? 0,
                     },
                     { label: 'EPA Neto', leftVal: selectedTeam.epaNetAvg, rightVal: compareTeam.epaNetAvg },
-                    ...(selectedTeam.timestone?.opr != null && compareTeam.timestone?.opr != null
-                      ? [
-                        { label: 'OPR', leftVal: selectedTeam.timestone.opr, rightVal: compareTeam.timestone.opr },
-                        {
-                          label: 'DPR (menor=mejor)',
-                          leftVal: selectedTeam.timestone.dpr ?? 0,
-                          rightVal: compareTeam.timestone.dpr ?? 0,
-                          lowerIsBetter: true,
-                        },
-                        {
-                          label: 'CCWM (OPR−DPR)',
-                          leftVal: selectedTeam.timestone.ccwm ?? 0,
-                          rightVal: compareTeam.timestone.ccwm ?? 0,
-                        },
-                      ]
+                    ...(
+                      (selectedTeam.bopr?.bopr ?? selectedTeam.timestone?.opr) != null &&
+                      (compareTeam.bopr?.bopr ?? compareTeam.timestone?.opr) != null
+                        ? [
+                          {
+                            label: 'BOPR (Antisesgo)',
+                            leftVal: selectedTeam.bopr?.bopr ?? selectedTeam.timestone!.opr!,
+                            rightVal: compareTeam.bopr?.bopr ?? compareTeam.timestone!.opr!,
+                          },
+                          ...(selectedTeam.bopr?.autoBopr != null && compareTeam.bopr?.autoBopr != null
+                            ? [{ label: 'Auto BOPR', leftVal: selectedTeam.bopr.autoBopr, rightVal: compareTeam.bopr.autoBopr }]
+                            : []),
+                          ...(selectedTeam.bopr?.teleBopr != null && compareTeam.bopr?.teleBopr != null
+                            ? [{ label: 'Tele BOPR', leftVal: selectedTeam.bopr.teleBopr, rightVal: compareTeam.bopr.teleBopr }]
+                            : []),
+                          {
+                            label: 'BDPR (menor=mejor)',
+                            leftVal: selectedTeam.bopr?.bdpr ?? selectedTeam.timestone?.dpr ?? 0,
+                            rightVal: compareTeam.bopr?.bdpr ?? compareTeam.timestone?.dpr ?? 0,
+                            lowerIsBetter: true,
+                          },
+                          {
+                            label: 'BCCWM (BOPR−BDPR)',
+                            leftVal: selectedTeam.bopr?.bccwm ?? selectedTeam.timestone?.ccwm ?? 0,
+                            rightVal: compareTeam.bopr?.bccwm ?? compareTeam.timestone?.ccwm ?? 0,
+                          },
+                        ]
+                        : []
+                    ),
+                    ...(selectedTeam.toa && compareTeam.toa
+                      ? [{ label: 'TOA npOPR (Oficial)', leftVal: selectedTeam.toa.toaNpOpr, rightVal: compareTeam.toa.toaNpOpr }]
                       : []),
                     { label: 'Auto Prom', leftVal: selectedTeam.autoAvg, rightVal: compareTeam.autoAvg },
                     { label: 'TeleOp Prom', leftVal: selectedTeam.teleAvg, rightVal: compareTeam.teleAvg },

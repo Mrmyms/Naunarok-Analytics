@@ -7,8 +7,12 @@ import {
   listSpreadsheetTitles,
   resolveEventCode,
 } from '@/lib/googleSheets';
-import { computeOprDprFromMatches } from '@/lib/opr';
+import { computeBoprFromMatches, computeOprDprFromMatches } from '@/lib/opr';
+import { fetchToaEventData } from '@/lib/toa';
 import type {
+  BiasTag,
+  BoprMetrics,
+  CrossCheckMetrics,
   MatchRecord,
   PitPhotoMeta,
   PitProfile,
@@ -17,6 +21,8 @@ import type {
   TimestonePayload,
   TimestoneStandingRow,
   TimestoneTeamMetric,
+  ToaMatchAudit,
+  ToaPayloadSummary,
 } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -302,7 +308,7 @@ export async function GET(request: Request) {
     const availableEvents = extractAllAvailableEvents(titles);
     const resolvedEvent = resolveEventCode(requestedEvent, availableEvents);
 
-    const [{ resumenRows, capturaRows, capturaSheet }, rawTimestone, rawPit] = await Promise.all([
+    const [{ resumenRows, capturaRows, capturaSheet }, rawTimestone, rawPit, toaData] = await Promise.all([
       fetchAnalyticsSheets(resolvedEvent, titles),
       fetchTimestoneSheets(resolvedEvent, titles).catch((err) => {
         console.warn('No se pudieron cargar pestañas de Timestone:', err);
@@ -318,9 +324,37 @@ export async function GET(request: Request) {
         console.warn('No se pudieron cargar pestañas de Pit Scouting:', err);
         return { pitRows: [], photoMetaRows: [], fallbackPhotoMetaRows: [], pitEventCode: resolvedEvent };
       }),
+      fetchToaEventData(resolvedEvent || 'MXTLQ').catch((err) => {
+        console.warn('No se pudo cargar TOA:', err);
+        return {
+          available: false,
+          eventKey: null,
+          eventName: null,
+          teams: new Map(),
+          rankings: new Map(),
+          matches: [],
+          updatedAt: null,
+        };
+      }),
     ]);
 
     const timestone = parseTimestonePayload(rawTimestone);
+    if (toaData.available && toaData.matches.length > 0 && timestone.matches.length > 0) {
+      const toaQualByNum = new Map<number, (typeof toaData.matches)[number]>();
+      for (const tm of toaData.matches) {
+        if (tm.level === 'QUALS' && tm.played) toaQualByNum.set(tm.matchNum, tm);
+      }
+      for (const sm of timestone.matches) {
+        if (sm.nivel.toUpperCase() === 'QUALS' && !sm.jugado) {
+          const live = toaQualByNum.get(sm.match);
+          if (live && live.redScore !== null && live.blueScore !== null) {
+            sm.jugado = true;
+            sm.redReal = live.redScore;
+            sm.blueReal = live.blueScore;
+          }
+        }
+      }
+    }
     const timestoneTeamMap = new Map<number, TimestoneTeamMetric>(
       timestone.teams.map((t) => [t.team, t])
     );
@@ -481,6 +515,162 @@ export async function GET(request: Request) {
       matchesByTeam.set(m.team, arr);
     }
 
+    // 1b. Compute Anti-Bias BOPR (separate from TOA OPR/npOPR) and Match Audits
+    const toaQuals = toaData.available ? toaData.matches.filter((m) => m.level === 'QUALS') : [];
+    const toaPlayedQuals = toaQuals.filter(
+      (m) =>
+        m.played &&
+        m.red1 > 0 &&
+        m.red2 > 0 &&
+        m.blue1 > 0 &&
+        m.blue2 > 0 &&
+        m.redNpScore !== null &&
+        m.blueNpScore !== null
+    );
+
+    let boprResult: { map: Map<number, BoprMetrics>; lambdaUsed: number } = {
+      map: new Map(),
+      lambdaUsed: 0,
+    };
+
+    if (toaPlayedQuals.length > 0) {
+      boprResult = computeBoprFromMatches(
+        toaPlayedQuals.map((m) => ({
+          red1: m.red1,
+          red2: m.red2,
+          blue1: m.blue1,
+          blue2: m.blue2,
+          redNpScore: m.redNpScore!,
+          blueNpScore: m.blueNpScore!,
+          redAuto: m.redAuto,
+          blueAuto: m.blueAuto,
+          redTele: m.redTele,
+          blueTele: m.blueTele,
+        })),
+        'toa'
+      );
+    } else {
+      const tsPlayedQuals = timestone.matches.filter(
+        (m) =>
+          m.jugado &&
+          m.nivel.toUpperCase() === 'QUALS' &&
+          m.red1 > 0 &&
+          m.red2 > 0 &&
+          m.blue1 > 0 &&
+          m.blue2 > 0 &&
+          m.redReal !== null &&
+          m.blueReal !== null
+      );
+      if (tsPlayedQuals.length > 0) {
+        boprResult = computeBoprFromMatches(
+          tsPlayedQuals.map((m) => ({
+            red1: m.red1,
+            red2: m.red2,
+            blue1: m.blue1,
+            blue2: m.blue2,
+            redNpScore: Number(m.redReal),
+            blueNpScore: Number(m.blueReal),
+          })),
+          'timestone'
+        );
+      }
+    }
+
+    // Index human scouting captures by (match, alliance, team) to audit against TOA official NP scores
+    const scoutByMatchAlliance = new Map<string, Map<number, MatchRecord[]>>();
+    for (const m of matches) {
+      const key = `${m.match}:${m.alliance}`;
+      let perTeam = scoutByMatchAlliance.get(key);
+      if (!perTeam) {
+        perTeam = new Map();
+        scoutByMatchAlliance.set(key, perTeam);
+      }
+      const list = perTeam.get(m.team) || [];
+      list.push(m);
+      perTeam.set(m.team, list);
+    }
+
+    const audits: ToaMatchAudit[] = [];
+    const teamAuditDiffs = new Map<number, number[]>();
+    const round1 = (v: number) => Math.round(v * 10) / 10;
+
+    for (const tm of toaPlayedQuals) {
+      const sides: Array<{
+        alliance: 'ROJO' | 'AZUL';
+        teams: number[];
+        officialScore: number;
+        officialNpScore: number;
+        officialAuto: number | null;
+        officialTele: number | null;
+        officialPenalty: number;
+      }> = [
+        {
+          alliance: 'ROJO',
+          teams: [tm.red1, tm.red2],
+          officialScore: tm.redScore ?? 0,
+          officialNpScore: tm.redNpScore ?? 0,
+          officialAuto: tm.redAuto,
+          officialTele: tm.redTele,
+          officialPenalty: tm.redPenalty,
+        },
+        {
+          alliance: 'AZUL',
+          teams: [tm.blue1, tm.blue2],
+          officialScore: tm.blueScore ?? 0,
+          officialNpScore: tm.blueNpScore ?? 0,
+          officialAuto: tm.blueAuto,
+          officialTele: tm.blueTele,
+          officialPenalty: tm.bluePenalty,
+        },
+      ];
+
+      for (const side of sides) {
+        const perTeam = scoutByMatchAlliance.get(`${tm.matchNum}:${side.alliance}`);
+        let scoutedCount = 0;
+        let scoutSumNet = 0;
+        let scoutSumAuto = 0;
+        let scoutSumTele = 0;
+
+        for (const tid of side.teams) {
+          const recs = perTeam?.get(tid);
+          if (!recs || recs.length === 0) continue;
+          scoutedCount += 1;
+          scoutSumNet += recs.reduce((s, r) => s + r.netScore, 0) / recs.length;
+          scoutSumAuto += recs.reduce((s, r) => s + r.autoScore, 0) / recs.length;
+          scoutSumTele += recs.reduce((s, r) => s + r.teleScore, 0) / recs.length;
+        }
+
+        const rNet = round1(scoutSumNet);
+        const diffNet = scoutedCount >= 2 ? round1(rNet - side.officialNpScore) : null;
+        const flagged = diffNet !== null && Math.abs(diffNet) >= 15;
+
+        if (diffNet !== null) {
+          for (const tid of side.teams) {
+            const arr = teamAuditDiffs.get(tid) || [];
+            arr.push(diffNet);
+            teamAuditDiffs.set(tid, arr);
+          }
+        }
+
+        audits.push({
+          matchNum: tm.matchNum,
+          alliance: side.alliance,
+          teams: side.teams,
+          officialScore: side.officialScore,
+          officialNpScore: side.officialNpScore,
+          officialAuto: side.officialAuto,
+          officialTele: side.officialTele,
+          officialPenalty: side.officialPenalty,
+          scoutedCount,
+          scoutSumNet: rNet,
+          scoutSumAuto: round1(scoutSumAuto),
+          scoutSumTele: round1(scoutSumTele),
+          diffNet,
+          flagged,
+        });
+      }
+    }
+
     // 2. Parse Resumen_Equipos (row 0 = header row A3:N3, rows 1+ = teams)
     const resumenDataRows = resumenRows.slice(1).filter((r) => toNum(r[1], 0) > 0);
     const seenTeams = new Set<number>();
@@ -623,6 +813,34 @@ export async function GET(request: Request) {
         history: teamMatches,
         timestone: timestoneTeamMap.get(teamNum),
         pit: pitByTeam.get(teamNum),
+        bopr: boprResult.map.get(teamNum),
+        toa: toaData.rankings.get(teamNum),
+        crossCheck: (() => {
+          const b = boprResult.map.get(teamNum);
+          const toaOfficial = toaData.rankings.get(teamNum);
+          const hasScout = teamMatches.length > 0;
+          const epaRounded = Math.round(epaNetAvg * 10) / 10;
+          const deltaBoprVsToa = b && toaOfficial ? round1(b.bopr - toaOfficial.toaNpOpr) : null;
+          const deltaScoutVsBopr = hasScout && b ? round1(epaRounded - b.bopr) : null;
+          const deltaScoutVsToa = hasScout && toaOfficial ? round1(epaRounded - toaOfficial.toaNpOpr) : null;
+          let biasTag: BiasTag = 'sin_cruce';
+          if (hasScout && b && toaOfficial) {
+            if (epaRounded - toaOfficial.toaNpOpr >= 8) biasTag = 'subvaluado';
+            else if (toaOfficial.toaNpOpr - epaRounded >= 10) biasTag = 'inflado';
+            else biasTag = 'verificado';
+          }
+          const diffs = teamAuditDiffs.get(teamNum) || [];
+          const avgAllianceDiff =
+            diffs.length > 0 ? round1(diffs.reduce((s, d) => s + d, 0) / diffs.length) : null;
+          return {
+            deltaBoprVsToa,
+            deltaScoutVsBopr,
+            deltaScoutVsToa,
+            biasTag,
+            auditMatchesCount: diffs.length,
+            avgAllianceDiff,
+          } satisfies CrossCheckMetrics;
+        })(),
       };
     };
 
@@ -651,10 +869,38 @@ export async function GET(request: Request) {
       }
     }
 
-    teams.sort((a, b) => b.epaNetAvg - a.epaNetAvg || a.rank - b.rank);
+    // Add any team present in TOA rankings/roster not yet scouted locally
+    for (const [teamNum] of toaData.teams.entries()) {
+      if (!seenTeams.has(teamNum)) {
+        seenTeams.add(teamNum);
+        teams.push(buildTeamAnalytics(teamNum, undefined, teams.length + 1));
+      }
+    }
+
+    teams.sort((a, b) => {
+      if (a.matchesPlayed > 0 && b.matchesPlayed === 0) return -1;
+      if (a.matchesPlayed === 0 && b.matchesPlayed > 0) return 1;
+      const diff = b.epaNetAvg - a.epaNetAvg;
+      if (Math.abs(diff) > 0.01) return diff;
+      const bDiff = (b.bopr?.bopr ?? -999) - (a.bopr?.bopr ?? -999);
+      if (Math.abs(bDiff) > 0.01) return bDiff;
+      return a.rank - b.rank;
+    });
     teams.forEach((t, idx) => {
       t.rank = idx + 1;
     });
+
+    const toaSummary: ToaPayloadSummary = {
+      available: toaData.available,
+      eventKey: toaData.eventKey,
+      playedQuals: toaPlayedQuals.length,
+      totalQuals: toaQuals.length,
+      teamsCount: toaData.teams.size,
+      lambdaUsed: boprResult.lambdaUsed > 0 ? boprResult.lambdaUsed : null,
+      flaggedAuditsCount: audits.filter((a) => a.flagged).length,
+      audits,
+      updatedAt: toaData.updatedAt,
+    };
 
     return NextResponse.json({
       success: true,
@@ -667,6 +913,7 @@ export async function GET(request: Request) {
       teams,
       matches,
       timestone,
+      toa: toaSummary,
     });
   } catch (error: any) {
     console.error('Error en /api/analytics:', error);

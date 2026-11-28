@@ -22,21 +22,21 @@ export const SCORING_PROFILES: Record<
     id: 'balanced',
     label: 'Balanceado',
     shortLabel: 'Balanceado',
-    description: 'Equilibrio entre ofensiva, defensa (DPR), auto, confiabilidad y disciplina.',
+    description: 'Equilibrio entre ofensiva (EPA/BOPR), defensa (BDPR), auto, confiabilidad y disciplina.',
     weights: { offensive: 0.30, defensive: 0.20, auto: 0.15, reliability: 0.20, discipline: 0.10, driver: 0.05 },
   },
   offensive: {
     id: 'offensive',
     label: 'Máx. Ofensiva',
     shortLabel: 'Ofensivo',
-    description: 'Prioriza capacidad anotadora (EPA/OPR), autónomo y habilidad de piloto.',
+    description: 'Prioriza capacidad anotadora (EPA/BOPR), autónomo y habilidad de piloto.',
     weights: { offensive: 0.50, defensive: 0.0, auto: 0.25, reliability: 0.15, discipline: 0.0, driver: 0.10 },
   },
   defensive: {
     id: 'defensive',
     label: 'Defensivo',
     shortLabel: 'Defensivo',
-    description: 'Prioriza DPR bajo (menos puntos permitidos), descore en Garden, confiabilidad y disciplina.',
+    description: 'Prioriza BDPR bajo (menos puntos permitidos), descore en Garden, confiabilidad y disciplina.',
     weights: { offensive: 0.15, defensive: 0.45, auto: 0.0, reliability: 0.25, discipline: 0.15, driver: 0.0 },
   },
   playoffs: {
@@ -86,9 +86,9 @@ export function computeTeamClassification(
   const epaNorm = minMaxNormalize(team.epaNetAvg, minEpa, maxEpa);
 
   const oprVals = allTeams
-    .map((t) => t.timestone?.opr)
+    .map((t) => t.bopr?.bopr ?? t.timestone?.opr)
     .filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v));
-  const teamOpr = team.timestone?.opr;
+  const teamOpr = team.bopr?.bopr ?? team.timestone?.opr;
   let offensive = epaNorm;
   if (teamOpr !== null && teamOpr !== undefined && oprVals.length >= 2) {
     const oprNorm = minMaxNormalize(teamOpr, Math.min(...oprVals), Math.max(...oprVals));
@@ -97,14 +97,14 @@ export function computeTeamClassification(
 
   const discipline = clamp100(100 - team.foulsAvg * 4);
   const dprVals = allTeams
-    .map((t) => t.timestone?.dpr)
+    .map((t) => t.bopr?.bdpr ?? t.timestone?.dpr)
     .filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v));
-  const teamDpr = team.timestone?.dpr;
+  const teamDpr = team.bopr?.bdpr ?? team.timestone?.dpr;
   let defensive = clamp100(team.gardenDescorePct) * 0.5 + discipline * 0.5;
   if (teamDpr !== null && teamDpr !== undefined && dprVals.length >= 2) {
     const minDpr = Math.min(...dprVals);
     const maxDpr = Math.max(...dprVals);
-    // Menor DPR = mejor defensa
+    // Menor BDPR = mejor defensa
     const dprInvNorm = maxDpr > minDpr ? clamp100(((maxDpr - teamDpr) / (maxDpr - minDpr)) * 100) : 50;
     defensive = dprInvNorm * 0.7 + clamp100(team.gardenDescorePct) * 0.3;
   }

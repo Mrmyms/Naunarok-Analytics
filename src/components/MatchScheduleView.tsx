@@ -157,8 +157,9 @@ function summarizeAlliance(
       }
     }
 
-    if (ts?.opr != null) {
-      oprSum += ts.opr;
+    const teamBopr = scout?.bopr?.bopr ?? ts?.opr;
+    if (teamBopr != null) {
+      oprSum += teamBopr;
       oprCount += 1;
     }
   }
@@ -287,7 +288,7 @@ function AllianceRobotDetailedCards({
                   EPA <strong style={{ color: 'var(--bey-purple)' }}>{ts.epa.toFixed(1)}</strong>
                   {ts.opr != null && (
                     <>
-                      {' '}• OPR <strong style={{ color: 'var(--bey-cyan)' }}>{ts.opr.toFixed(1)}</strong> / DPR{' '}
+                      {' '}• BOPR <strong style={{ color: 'var(--bey-cyan)' }}>{ts.opr.toFixed(1)}</strong> / BDPR{' '}
                       <strong style={{ color: 'var(--accent-emerald)' }}>{ts.dpr?.toFixed(1) ?? '—'}</strong>
                     </>
                   )}
@@ -372,10 +373,15 @@ function AllianceRobotDetailedCards({
                 <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
                   Auto Zona <strong style={{ color: 'var(--text-silver)' }}>{robot.topStartPos}</strong> • EPA{' '}
                   <strong style={{ color: 'var(--bey-purple)' }}>{robot.epaNetAvg.toFixed(1)}</strong>
-                  {ts?.opr != null && (
+                  {(robot.bopr?.bopr ?? ts?.opr) != null && (
                     <>
-                      {' '}• OPR <strong style={{ color: 'var(--bey-cyan)' }}>{ts.opr.toFixed(1)}</strong> / DPR{' '}
-                      <strong style={{ color: 'var(--accent-emerald)' }}>{ts.dpr?.toFixed(1) ?? '—'}</strong>
+                      {' '}• BOPR <strong style={{ color: 'var(--bey-cyan)' }}>{(robot.bopr?.bopr ?? ts!.opr!).toFixed(1)}</strong> / BDPR{' '}
+                      <strong style={{ color: 'var(--accent-emerald)' }}>{(robot.bopr?.bdpr ?? ts?.dpr)?.toFixed(1) ?? '—'}</strong>
+                    </>
+                  )}
+                  {robot.toa && (
+                    <>
+                      {' '}• TOA <strong style={{ color: '#FDBA74' }}>{robot.toa.toaNpOpr.toFixed(1)}</strong>
                     </>
                   )}
                 </div>
@@ -1331,7 +1337,7 @@ export default function MatchScheduleView({
                           { label: 'Garden', leftVal: redSummary.garden, rightVal: blueSummary.garden },
                           { label: 'Swarm Pts', leftVal: redSummary.swarmPts, rightVal: blueSummary.swarmPts },
                           ...(redSummary.combinedOpr !== null && blueSummary.combinedOpr !== null
-                            ? [{ label: 'OPR Combinado', leftVal: redSummary.combinedOpr, rightVal: blueSummary.combinedOpr }]
+                            ? [{ label: 'BOPR Combinado', leftVal: redSummary.combinedOpr, rightVal: blueSummary.combinedOpr }]
                             : []),
                           { label: 'Faltas', leftVal: redSummary.fouls, rightVal: blueSummary.fouls, lowerIsBetter: true },
                         ]}

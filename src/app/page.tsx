@@ -37,10 +37,13 @@ type SortKey =
   | 'maxNet'
   | 'classScore'
   | 'epaSim'
-  | 'opr'
-  | 'dpr'
-  | 'ccwm'
-  | 'rankCombAvg';
+  | 'bopr'
+  | 'bdpr'
+  | 'bccwm'
+  | 'bRankCombAvg'
+  | 'toaNpOpr'
+  | 'toaRank'
+  | 'deltaBoprToa';
 
 const EVENT_STORAGE_KEY = 'ragnarok_analytics_event_v1';
 const PICK_TAGS_STORAGE_KEY = 'ragnarok_pick_tags_v1';
@@ -479,10 +482,13 @@ export default function RagnarokAnalyticsPage() {
     const getNullableMetric = (t: TeamAnalytics, key: SortKey): number | null => {
       if (key === 'classScore') return classificationByTeam.get(t.team)?.score ?? 0;
       if (key === 'epaSim') return t.timestone?.epa ?? null;
-      if (key === 'opr') return t.timestone?.opr ?? null;
-      if (key === 'dpr') return t.timestone?.dpr ?? null;
-      if (key === 'ccwm') return t.timestone?.ccwm ?? null;
-      if (key === 'rankCombAvg') return t.timestone?.rankCombAvg ?? null;
+      if (key === 'bopr') return t.bopr?.bopr ?? t.timestone?.opr ?? null;
+      if (key === 'bdpr') return t.bopr?.bdpr ?? t.timestone?.dpr ?? null;
+      if (key === 'bccwm') return t.bopr?.bccwm ?? t.timestone?.ccwm ?? null;
+      if (key === 'bRankCombAvg') return t.bopr?.bRankCombAvg ?? t.timestone?.rankCombAvg ?? null;
+      if (key === 'toaNpOpr') return t.toa?.toaNpOpr ?? null;
+      if (key === 'toaRank') return t.toa?.rank ?? null;
+      if (key === 'deltaBoprToa') return t.crossCheck?.deltaBoprVsToa ?? null;
       return t[key];
     };
 
@@ -491,8 +497,9 @@ export default function RagnarokAnalyticsPage() {
         if (q) {
           const teamStr = String(t.team);
           const pitName = (t.pit?.teamName || '').toLowerCase();
+          const toaName = (t.toa?.teamName || '').toLowerCase();
           const tsName = (t.timestone?.name || '').toLowerCase();
-          if (!teamStr.includes(q) && !pitName.includes(q) && !tsName.includes(q)) return false;
+          if (!teamStr.includes(q) && !pitName.includes(q) && !toaName.includes(q) && !tsName.includes(q)) return false;
         }
         if (roleFilter !== 'ALL' && detectRobotRole(t).role !== roleFilter) return false;
         if (onlyReliable && t.reliabilityPct < 70) return false;
@@ -539,8 +546,9 @@ export default function RagnarokAnalyticsPage() {
         key === 'rank' ||
         key === 'team' ||
         key === 'foulsAvg' ||
-        key === 'dpr' ||
-        key === 'rankCombAvg'
+        key === 'bdpr' ||
+        key === 'bRankCombAvg' ||
+        key === 'toaRank'
       );
     }
   };
@@ -720,6 +728,31 @@ export default function RagnarokAnalyticsPage() {
                 <polyline points="6 9 12 15 18 9" />
               </svg>
             </button>
+
+            {payload?.toa?.available && (
+              <span
+                className="tabular"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(251, 146, 60, 0.4)',
+                  background: 'rgba(251, 146, 60, 0.1)',
+                  color: '#FDBA74',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                }}
+                title={`TOA ${payload.toa.eventKey || ''} · ${payload.toa.playedQuals}/${payload.toa.totalQuals} Quals · Ridge λ=${payload.toa.lambdaUsed ?? '—'}`}
+              >
+                <span>TOA {payload.toa.playedQuals}/{payload.toa.totalQuals}Q</span>
+                {payload.toa.lambdaUsed ? <span style={{ color: '#7DD3FC' }}>λ={payload.toa.lambdaUsed}</span> : null}
+                {payload.toa.flaggedAuditsCount > 0 ? (
+                  <span style={{ color: 'var(--accent-amber)' }}>⚠ {payload.toa.flaggedAuditsCount} desv.</span>
+                ) : null}
+              </span>
+            )}
 
             <button
               type="button"
@@ -1063,12 +1096,15 @@ export default function RagnarokAnalyticsPage() {
                       { k: 'rank', l: 'Rank' },
                       { k: 'team', l: 'Equipo' },
                       { k: 'classScore', l: 'Tier / Score' },
-                      { k: 'epaNetAvg', l: 'EPA Neto' },
+                      { k: 'epaNetAvg', l: 'EPA Scout' },
                       { k: 'epaSim', l: 'EPA Sim.' },
-                      { k: 'rankCombAvg', l: 'Prom OPR/DPR' },
-                      { k: 'opr', l: 'OPR (#Off)' },
-                      { k: 'dpr', l: 'DPR (#Def)' },
-                      { k: 'ccwm', l: 'CCWM' },
+                      { k: 'bRankCombAvg', l: 'Prom B-OPR/DPR' },
+                      { k: 'bopr', l: 'BOPR (#Off)' },
+                      { k: 'bdpr', l: 'BDPR (#Def)' },
+                      { k: 'bccwm', l: 'BCCWM' },
+                      { k: 'toaRank', l: 'TOA Rank' },
+                      { k: 'toaNpOpr', l: 'TOA npOPR' },
+                      { k: 'deltaBoprToa', l: 'Cruce (Δ)' },
                     ].map((col) => (
                       <th key={col.k} onClick={() => handleSort(col.k as SortKey)}>
                         {col.l} {sortKey === col.k ? (sortAsc ? '▲' : '▼') : ''}
@@ -1100,7 +1136,7 @@ export default function RagnarokAnalyticsPage() {
                   {filteredTeams.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={24}
+                        colSpan={27}
                         style={{ padding: '28px', color: 'var(--text-muted)' }}
                       >
                         {loading ? 'Cargando datos...' : 'Sin equipos que coincidan con el filtro.'}
@@ -1144,9 +1180,9 @@ export default function RagnarokAnalyticsPage() {
                           </td>
                           <td style={{ fontWeight: 900, color: '#FFFFFF' }}>
                             #{t.team}
-                            {(t.pit?.teamName || t.timestone?.name) && (
+                            {(t.pit?.teamName || t.toa?.teamName || t.timestone?.name) && (
                               <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, marginLeft: '5px' }}>
-                                {t.pit?.teamName || t.timestone?.name}
+                                {t.pit?.teamName || t.toa?.teamName || t.timestone?.name}
                               </span>
                             )}
                           </td>
@@ -1194,17 +1230,24 @@ export default function RagnarokAnalyticsPage() {
                             )}
                           </td>
                           <td style={{ color: 'var(--text-silver)', fontWeight: 800 }}>
-                            {t.timestone?.rankCombAvg !== null && t.timestone?.rankCombAvg !== undefined
-                              ? `#${t.timestone.rankCombAvg.toFixed(1)}`
+                            {(t.bopr?.bRankCombAvg ?? t.timestone?.rankCombAvg) != null
+                              ? `#${(t.bopr?.bRankCombAvg ?? t.timestone!.rankCombAvg!).toFixed(1)}`
                               : '—'}
                           </td>
-                          <td style={{ color: '#7DD3FC', fontWeight: 800 }}>
-                            {t.timestone?.opr !== null && t.timestone?.opr !== undefined ? (
+                          <td
+                            style={{ color: '#7DD3FC', fontWeight: 800 }}
+                            title={
+                              t.bopr
+                                ? `Auto BOPR: ${t.bopr.autoBopr?.toFixed(1) ?? '—'} · Tele BOPR: ${t.bopr.teleBopr?.toFixed(1) ?? '—'} · λ=${t.bopr.lambdaUsed} (${t.bopr.source.toUpperCase()})`
+                                : undefined
+                            }
+                          >
+                            {(t.bopr?.bopr ?? t.timestone?.opr) != null ? (
                               <>
-                                {t.timestone.opr.toFixed(1)}
-                                {t.timestone.rankOff ? (
+                                {(t.bopr?.bopr ?? t.timestone!.opr!).toFixed(1)}
+                                {(t.bopr?.bRankOff ?? t.timestone?.rankOff) ? (
                                   <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '4px' }}>
-                                    (#{t.timestone.rankOff})
+                                    (#{t.bopr?.bRankOff ?? t.timestone?.rankOff})
                                   </span>
                                 ) : null}
                               </>
@@ -1213,12 +1256,12 @@ export default function RagnarokAnalyticsPage() {
                             )}
                           </td>
                           <td style={{ color: '#34D399', fontWeight: 800 }}>
-                            {t.timestone?.dpr !== null && t.timestone?.dpr !== undefined ? (
+                            {(t.bopr?.bdpr ?? t.timestone?.dpr) != null ? (
                               <>
-                                {t.timestone.dpr.toFixed(1)}
-                                {t.timestone.rankDef ? (
+                                {(t.bopr?.bdpr ?? t.timestone!.dpr!).toFixed(1)}
+                                {(t.bopr?.bRankDef ?? t.timestone?.rankDef) ? (
                                   <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '4px' }}>
-                                    (#{t.timestone.rankDef})
+                                    (#{t.bopr?.bRankDef ?? t.timestone?.rankDef})
                                   </span>
                                 ) : null}
                               </>
@@ -1230,16 +1273,78 @@ export default function RagnarokAnalyticsPage() {
                             style={{
                               fontWeight: 800,
                               color:
-                                t.timestone?.ccwm !== null && t.timestone?.ccwm !== undefined
-                                  ? t.timestone.ccwm >= 0
+                                (t.bopr?.bccwm ?? t.timestone?.ccwm) != null
+                                  ? (t.bopr?.bccwm ?? t.timestone!.ccwm!) >= 0
                                     ? 'var(--accent-amber)'
                                     : 'var(--rag-coral)'
                                   : 'var(--text-muted)',
                             }}
                           >
-                            {t.timestone?.ccwm !== null && t.timestone?.ccwm !== undefined
-                              ? `${t.timestone.ccwm >= 0 ? '+' : ''}${t.timestone.ccwm.toFixed(1)}`
+                            {(t.bopr?.bccwm ?? t.timestone?.ccwm) != null
+                              ? `${(t.bopr?.bccwm ?? t.timestone!.ccwm!) >= 0 ? '+' : ''}${(t.bopr?.bccwm ?? t.timestone!.ccwm!).toFixed(1)}`
                               : '—'}
+                          </td>
+                          <td style={{ color: '#FB923C', fontWeight: 800 }}>
+                            {t.toa ? (
+                              <>
+                                #{t.toa.rank}
+                                <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '4px' }}>
+                                  ({t.toa.wins}-{t.toa.losses}-{t.toa.ties})
+                                </span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td
+                            style={{ color: '#FDBA74', fontWeight: 800 }}
+                            title={
+                              t.toa
+                                ? `TOA OPR Total: ${t.toa.toaOpr.toFixed(1)} · RP: ${t.toa.rp} · TBP: ${t.toa.tbp} · High: ${t.toa.highScore}`
+                                : undefined
+                            }
+                          >
+                            {t.toa ? t.toa.toaNpOpr.toFixed(1) : '—'}
+                          </td>
+                          <td>
+                            {(() => {
+                              const tag = t.crossCheck?.biasTag;
+                              const delta = t.crossCheck?.deltaBoprVsToa;
+                              const badge =
+                                tag === 'verificado'
+                                  ? { label: 'Verificado', color: '#34D399', bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.35)' }
+                                  : tag === 'subvaluado'
+                                    ? { label: 'Subvaluado', color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.14)', border: 'rgba(56, 189, 248, 0.35)' }
+                                    : tag === 'inflado'
+                                      ? { label: 'Inflado', color: '#FB7185', bg: 'rgba(251, 113, 133, 0.14)', border: 'rgba(251, 113, 133, 0.35)' }
+                                      : null;
+                              if (delta === null && !badge) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+                              return (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                  {delta !== null && delta !== undefined && (
+                                    <span style={{ fontSize: '11px', fontWeight: 800, color: delta >= 0 ? '#7DD3FC' : '#FCA5A5' }}>
+                                      {delta >= 0 ? '+' : ''}
+                                      {delta.toFixed(1)}
+                                    </span>
+                                  )}
+                                  {badge && (
+                                    <span
+                                      style={{
+                                        background: badge.bg,
+                                        color: badge.color,
+                                        border: `1px solid ${badge.border}`,
+                                        borderRadius: '3px',
+                                        padding: '1px 5px',
+                                        fontSize: '9px',
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      {badge.label}
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td>
                             <span

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { fetchToaEventData } from '@/lib/toa';
 
 const FTCSCOUT_GRAPHQL_URL = 'https://api.ftcscout.org/graphql';
 
@@ -211,26 +212,92 @@ export async function GET(request: Request) {
     if (!code) {
       return NextResponse.json({ success: false, error: 'Falta parámetro code' }, { status: 400 });
     }
-    const data = await queryFTCScout(EVENT_BY_CODE_QUERY, { season, code });
-    if (!data?.eventByCode) {
+
+    let ftcScoutData: any = null;
+    try {
+      ftcScoutData = await queryFTCScout(EVENT_BY_CODE_QUERY, { season, code });
+    } catch {
+      ftcScoutData = null;
+    }
+
+    if (ftcScoutData?.eventByCode && (ftcScoutData.eventByCode.matches?.length || 0) > 0) {
+      return NextResponse.json({
+        success: true,
+        source: 'ftcscout',
+        event: {
+          code: ftcScoutData.eventByCode.code,
+          name: ftcScoutData.eventByCode.name,
+          season: ftcScoutData.eventByCode.season,
+          timezone: ftcScoutData.eventByCode.timezone || null,
+          hasMatches: Boolean(ftcScoutData.eventByCode.hasMatches),
+        },
+        teams: (ftcScoutData.eventByCode.teams || [])
+          .map((t: any) => ({
+            teamNumber: Number(t.teamNumber) || 0,
+            name: String(t.team?.name || `Equipo ${t.teamNumber}`).trim(),
+          }))
+          .filter((t: any) => t.teamNumber > 0),
+        matches: ftcScoutData.eventByCode.matches || [],
+      });
+    }
+
+    const toaData = await fetchToaEventData(code, season);
+    if (toaData.available && (toaData.matches.length > 0 || toaData.teams.size > 0)) {
+      return NextResponse.json({
+        success: true,
+        source: 'toa',
+        event: {
+          code,
+          name: toaData.eventName || ftcScoutData?.eventByCode?.name || code,
+          season,
+          timezone: ftcScoutData?.eventByCode?.timezone || null,
+          hasMatches: toaData.matches.length > 0,
+        },
+        teams: Array.from(toaData.teams.values()).sort((a, b) => a.teamNumber - b.teamNumber),
+        matches: toaData.matches.map((m, idx) => ({
+          id: idx + 1,
+          matchNum: m.matchNum,
+          tournamentLevel: m.level === 'QUALS' ? 'Quals' : 'Playoffs',
+          hasBeenPlayed: m.played,
+          scheduledStartTime: m.scheduledTime,
+          actualStartTime: m.actualStartTime,
+          description: m.matchName,
+          teams: [
+            ...(m.red1 > 0 ? [{ teamNumber: m.red1, alliance: 'Red', station: 'One' }] : []),
+            ...(m.red2 > 0 ? [{ teamNumber: m.red2, alliance: 'Red', station: 'Two' }] : []),
+            ...(m.blue1 > 0 ? [{ teamNumber: m.blue1, alliance: 'Blue', station: 'One' }] : []),
+            ...(m.blue2 > 0 ? [{ teamNumber: m.blue2, alliance: 'Blue', station: 'Two' }] : []),
+          ],
+          scores: m.played
+            ? {
+                red: { totalPoints: m.redScore, totalPointsNp: m.redNpScore },
+                blue: { totalPoints: m.blueScore, totalPointsNp: m.blueNpScore },
+              }
+            : null,
+        })),
+      });
+    }
+
+    if (!ftcScoutData?.eventByCode) {
       return NextResponse.json({ success: false, error: `Evento ${code} no encontrado` }, { status: 404 });
     }
     return NextResponse.json({
       success: true,
+      source: 'ftcscout',
       event: {
-        code: data.eventByCode.code,
-        name: data.eventByCode.name,
-        season: data.eventByCode.season,
-        timezone: data.eventByCode.timezone || null,
-        hasMatches: Boolean(data.eventByCode.hasMatches),
+        code: ftcScoutData.eventByCode.code,
+        name: ftcScoutData.eventByCode.name,
+        season: ftcScoutData.eventByCode.season,
+        timezone: ftcScoutData.eventByCode.timezone || null,
+        hasMatches: Boolean(ftcScoutData.eventByCode.hasMatches),
       },
-      teams: (data.eventByCode.teams || [])
+      teams: (ftcScoutData.eventByCode.teams || [])
         .map((t: any) => ({
           teamNumber: Number(t.teamNumber) || 0,
           name: String(t.team?.name || `Equipo ${t.teamNumber}`).trim(),
         }))
         .filter((t: any) => t.teamNumber > 0),
-      matches: data.eventByCode.matches || [],
+      matches: ftcScoutData.eventByCode.matches || [],
     });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Error FTCScout' }, { status: 500 });

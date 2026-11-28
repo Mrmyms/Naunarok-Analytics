@@ -190,6 +190,79 @@ export interface TeamAnalytics {
   history: MatchRecord[];
   timestone?: TimestoneTeamMetric;
   pit?: PitProfile;
+  bopr?: BoprMetrics;
+  toa?: ToaTeamOfficial;
+  crossCheck?: CrossCheckMetrics;
+}
+
+export interface BoprMetrics {
+  bopr: number;
+  autoBopr: number | null;
+  teleBopr: number | null;
+  bdpr: number;
+  bccwm: number;
+  bRankOff: number;
+  bRankDef: number;
+  bRankCombAvg: number;
+  matchesUsed: number;
+  lambdaUsed: number;
+  source: 'toa' | 'timestone';
+}
+
+export interface ToaTeamOfficial {
+  rank: number;
+  rankChange: number;
+  toaOpr: number;
+  toaNpOpr: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  played: number;
+  rp: number;
+  tbp: number;
+  highScore: number;
+  dq: number;
+  teamName: string;
+}
+
+export type BiasTag = 'verificado' | 'subvaluado' | 'inflado' | 'sin_cruce';
+
+export interface CrossCheckMetrics {
+  deltaBoprVsToa: number | null;
+  deltaScoutVsBopr: number | null;
+  deltaScoutVsToa: number | null;
+  biasTag: BiasTag;
+  auditMatchesCount: number;
+  avgAllianceDiff: number | null;
+}
+
+export interface ToaMatchAudit {
+  matchNum: number;
+  alliance: 'ROJO' | 'AZUL';
+  teams: number[];
+  officialScore: number;
+  officialNpScore: number;
+  officialAuto: number | null;
+  officialTele: number | null;
+  officialPenalty: number;
+  scoutedCount: number;
+  scoutSumNet: number;
+  scoutSumAuto: number;
+  scoutSumTele: number;
+  diffNet: number | null;
+  flagged: boolean;
+}
+
+export interface ToaPayloadSummary {
+  available: boolean;
+  eventKey: string | null;
+  playedQuals: number;
+  totalQuals: number;
+  teamsCount: number;
+  lambdaUsed: number | null;
+  flaggedAuditsCount: number;
+  audits: ToaMatchAudit[];
+  updatedAt: string | null;
 }
 
 export interface AnalyticsPayload {
@@ -203,6 +276,7 @@ export interface AnalyticsPayload {
   teams: TeamAnalytics[];
   matches: MatchRecord[];
   timestone?: TimestonePayload;
+  toa?: ToaPayloadSummary;
   error?: string;
 }
 

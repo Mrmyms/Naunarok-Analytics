@@ -1,3 +1,5 @@
+import type { BoprMetrics } from './types';
+
 export interface OprDprStat {
   opr: number;
   dpr: number;
@@ -5,6 +7,19 @@ export interface OprDprStat {
   rankOff: number;
   rankDef: number;
   rankCombAvg: number;
+}
+
+export interface BoprMatchInput {
+  red1: number;
+  red2: number;
+  blue1: number;
+  blue2: number;
+  redNpScore: number;
+  blueNpScore: number;
+  redAuto?: number | null;
+  blueAuto?: number | null;
+  redTele?: number | null;
+  blueTele?: number | null;
 }
 
 export interface PlayedMatchScoreInput {
@@ -153,4 +168,181 @@ export function computeOprDprFromMatches(
   }
 
   return out;
+}
+
+function solveCenteredRidge(
+  equations: { t1: number; t2: number; y: number }[],
+  idxMap: Map<number, number>,
+  n: number,
+  lambda: number
+): number[] {
+  if (equations.length === 0 || n === 0) {
+    return new Array<number>(n).fill(0);
+  }
+  const meanAlliance = equations.reduce((s, eq) => s + eq.y, 0) / equations.length;
+  const mu = meanAlliance / 2;
+
+  const ata: number[][] = Array.from({ length: n }, (_, r) =>
+    Array.from({ length: n }, (_, c) => (r === c ? lambda : 0))
+  );
+  const atb = new Array<number>(n).fill(0);
+
+  for (const eq of equations) {
+    const i1 = idxMap.get(eq.t1);
+    const i2 = idxMap.get(eq.t2);
+    if (i1 === undefined || i2 === undefined) continue;
+    const residual = eq.y - 2 * mu;
+    ata[i1][i1] += 1;
+    ata[i2][i2] += 1;
+    if (i1 !== i2) {
+      ata[i1][i2] += 1;
+      ata[i2][i1] += 1;
+    } else {
+      ata[i1][i1] += 2;
+    }
+    atb[i1] += residual;
+    atb[i2] += residual;
+  }
+
+  const delta = solveLinearSystem(ata, atb);
+  return delta.map((d) => (Number.isFinite(d) ? Math.round((mu + d) * 100) / 100 : Math.round(mu * 100) / 100));
+}
+
+export function computeBoprFromMatches(
+  matches: BoprMatchInput[],
+  source: 'toa' | 'timestone'
+): { map: Map<number, BoprMetrics>; lambdaUsed: number } {
+  const validMatches = matches.filter(
+    (m) =>
+      m.red1 > 0 &&
+      m.red2 > 0 &&
+      m.blue1 > 0 &&
+      m.blue2 > 0 &&
+      Number.isFinite(m.redNpScore) &&
+      Number.isFinite(m.blueNpScore)
+  );
+
+  if (validMatches.length === 0) {
+    return { map: new Map(), lambdaUsed: 0 };
+  }
+
+  const teamSet = new Set<number>();
+  const matchesPlayedCount = new Map<number, number>();
+  const bump = (t: number) => {
+    teamSet.add(t);
+    matchesPlayedCount.set(t, (matchesPlayedCount.get(t) || 0) + 1);
+  };
+
+  const ownEqs: { t1: number; t2: number; y: number }[] = [];
+  const oppEqs: { t1: number; t2: number; y: number }[] = [];
+  const autoEqs: { t1: number; t2: number; y: number }[] = [];
+  const teleEqs: { t1: number; t2: number; y: number }[] = [];
+  const autoTeamSet = new Set<number>();
+  const teleTeamSet = new Set<number>();
+
+  for (const m of validMatches) {
+    bump(m.red1);
+    bump(m.red2);
+    bump(m.blue1);
+    bump(m.blue2);
+
+    ownEqs.push({ t1: m.red1, t2: m.red2, y: m.redNpScore });
+    ownEqs.push({ t1: m.blue1, t2: m.blue2, y: m.blueNpScore });
+    oppEqs.push({ t1: m.red1, t2: m.red2, y: m.blueNpScore });
+    oppEqs.push({ t1: m.blue1, t2: m.blue2, y: m.redNpScore });
+
+    if (
+      m.redAuto !== null &&
+      m.redAuto !== undefined &&
+      m.blueAuto !== null &&
+      m.blueAuto !== undefined &&
+      Number.isFinite(m.redAuto) &&
+      Number.isFinite(m.blueAuto)
+    ) {
+      autoEqs.push({ t1: m.red1, t2: m.red2, y: m.redAuto });
+      autoEqs.push({ t1: m.blue1, t2: m.blue2, y: m.blueAuto });
+      autoTeamSet.add(m.red1);
+      autoTeamSet.add(m.red2);
+      autoTeamSet.add(m.blue1);
+      autoTeamSet.add(m.blue2);
+    }
+
+    if (
+      m.redTele !== null &&
+      m.redTele !== undefined &&
+      m.blueTele !== null &&
+      m.blueTele !== undefined &&
+      Number.isFinite(m.redTele) &&
+      Number.isFinite(m.blueTele)
+    ) {
+      teleEqs.push({ t1: m.red1, t2: m.red2, y: m.redTele });
+      teleEqs.push({ t1: m.blue1, t2: m.blue2, y: m.blueTele });
+      teleTeamSet.add(m.red1);
+      teleTeamSet.add(m.red2);
+      teleTeamSet.add(m.blue1);
+      teleTeamSet.add(m.blue2);
+    }
+  }
+
+  const teamIds = Array.from(teamSet).sort((a, b) => a - b);
+  const idxMap = new Map<number, number>(teamIds.map((t, i) => [t, i]));
+  const n = teamIds.length;
+
+  const avgMatches = (validMatches.length * 4) / Math.max(1, n);
+  const lambdaUsed = Math.round(Math.max(0.5, Math.min(2.5, 4.0 / Math.max(1, avgMatches))) * 100) / 100;
+
+  const boprVec = solveCenteredRidge(ownEqs, idxMap, n, lambdaUsed);
+  const bdprVec = solveCenteredRidge(oppEqs, idxMap, n, lambdaUsed);
+  const autoVec = autoEqs.length > 0 ? solveCenteredRidge(autoEqs, idxMap, n, lambdaUsed) : null;
+  const teleVec = teleEqs.length > 0 ? solveCenteredRidge(teleEqs, idxMap, n, lambdaUsed) : null;
+
+  const entries = teamIds.map((team, idx) => {
+    const bopr = boprVec[idx];
+    const bdpr = bdprVec[idx];
+    const bccwm = Math.round((bopr - bdpr) * 100) / 100;
+    const autoBopr = autoVec && autoTeamSet.has(team) ? autoVec[idx] : null;
+    const teleBopr = teleVec && teleTeamSet.has(team) ? teleVec[idx] : null;
+    return {
+      team,
+      bopr,
+      autoBopr,
+      teleBopr,
+      bdpr,
+      bccwm,
+      bRankOff: 0,
+      bRankDef: 0,
+      matchesUsed: matchesPlayedCount.get(team) || 0,
+    };
+  });
+
+  [...entries]
+    .sort((a, b) => b.bopr - a.bopr || b.bccwm - a.bccwm || a.team - b.team)
+    .forEach((e, i) => {
+      e.bRankOff = i + 1;
+    });
+
+  [...entries]
+    .sort((a, b) => a.bdpr - b.bdpr || b.bccwm - a.bccwm || a.team - b.team)
+    .forEach((e, i) => {
+      e.bRankDef = i + 1;
+    });
+
+  const out = new Map<number, BoprMetrics>();
+  for (const e of entries) {
+    out.set(e.team, {
+      bopr: e.bopr,
+      autoBopr: e.autoBopr,
+      teleBopr: e.teleBopr,
+      bdpr: e.bdpr,
+      bccwm: e.bccwm,
+      bRankOff: e.bRankOff,
+      bRankDef: e.bRankDef,
+      bRankCombAvg: Math.round(((e.bRankOff + e.bRankDef) / 2) * 10) / 10,
+      matchesUsed: e.matchesUsed,
+      lambdaUsed,
+      source,
+    });
+  }
+
+  return { map: out, lambdaUsed };
 }

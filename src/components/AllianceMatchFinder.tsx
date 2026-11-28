@@ -569,15 +569,18 @@ export default function AllianceMatchFinder({
 
                 <div style={{ background: 'var(--bg-carbon)', border: '1px solid var(--border-steel)', borderRadius: '6px', padding: '9px 11px' }}>
                   <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                    {spotlight.team.timestone?.opr != null ? 'OPR / DPR / CCWM' : 'Confiab. & Faltas'}
+                    {(spotlight.team.bopr?.bopr ?? spotlight.team.timestone?.opr) != null ? 'BOPR / BDPR / BCCWM' : 'Confiab. & Faltas'}
                   </div>
-                  {spotlight.team.timestone?.opr != null ? (
+                  {(spotlight.team.bopr?.bopr ?? spotlight.team.timestone?.opr) != null ? (
                     <>
                       <div style={{ fontSize: '15px', fontWeight: 900, color: 'var(--bey-cyan)', marginTop: '3px' }}>
-                        {spotlight.team.timestone.opr.toFixed(1)} / {spotlight.team.timestone.dpr?.toFixed(1) ?? '—'}
+                        {(spotlight.team.bopr?.bopr ?? spotlight.team.timestone!.opr!).toFixed(1)} /{' '}
+                        {(spotlight.team.bopr?.bdpr ?? spotlight.team.timestone?.dpr)?.toFixed(1) ?? '—'}
                       </div>
-                      <div style={{ fontSize: '10px', color: (spotlight.team.timestone.ccwm ?? 0) >= 0 ? 'var(--accent-emerald)' : 'var(--rag-coral)' }}>
-                        CCWM {(spotlight.team.timestone.ccwm ?? 0) >= 0 ? '+' : ''}{(spotlight.team.timestone.ccwm ?? 0).toFixed(1)}
+                      <div style={{ fontSize: '10px', color: (spotlight.team.bopr?.bccwm ?? spotlight.team.timestone?.ccwm ?? 0) >= 0 ? 'var(--accent-emerald)' : 'var(--rag-coral)' }}>
+                        BCCWM {(spotlight.team.bopr?.bccwm ?? spotlight.team.timestone?.ccwm ?? 0) >= 0 ? '+' : ''}
+                        {(spotlight.team.bopr?.bccwm ?? spotlight.team.timestone?.ccwm ?? 0).toFixed(1)}
+                        {spotlight.team.toa ? ` · TOA ${spotlight.team.toa.toaNpOpr.toFixed(1)}` : ''}
                       </div>
                     </>
                   ) : (
@@ -597,10 +600,10 @@ export default function AllianceMatchFinder({
             {/* 4 Barras de Desglose */}
             <div className="tabular" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
               {[
-                { label: 'Ofensiva (EPA / OPR)', val: spotlight.breakdown.offense, color: 'var(--bey-purple)' },
+                { label: 'Ofensiva (EPA / BOPR)', val: spotlight.breakdown.offense, color: 'var(--bey-purple)' },
                 { label: 'Sinergia BIOBUZZ', val: spotlight.breakdown.synergy, color: 'var(--bey-cyan)' },
                 { label: 'Compatibilidad Auto', val: spotlight.breakdown.autoCompat, color: 'var(--accent-amber)' },
-                { label: 'Confiabilidad & Def. (DPR)', val: spotlight.breakdown.reliability, color: 'var(--accent-emerald)' },
+                { label: 'Confiabilidad & Def. (BDPR)', val: spotlight.breakdown.reliability, color: 'var(--accent-emerald)' },
               ].map((b) => (
                 <div key={b.label} style={{ background: 'var(--bg-carbon)', border: '1px solid var(--border-steel)', borderRadius: '4px', padding: '8px 10px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '5px' }}>
@@ -859,9 +862,11 @@ export default function AllianceMatchFinder({
                               {tagMeta.label}
                             </span>
                           )}
-                          {rec.team.timestone?.opr != null && (
+                          {(rec.team.bopr?.bopr ?? rec.team.timestone?.opr) != null && (
                             <span className="tabular" style={{ fontSize: '10px', color: 'var(--bey-cyan)', fontWeight: 700 }}>
-                              OPR {rec.team.timestone.opr.toFixed(1)} · DPR {rec.team.timestone.dpr?.toFixed(1) ?? '—'}
+                              BOPR {(rec.team.bopr?.bopr ?? rec.team.timestone!.opr!).toFixed(1)} · BDPR{' '}
+                              {(rec.team.bopr?.bdpr ?? rec.team.timestone?.dpr)?.toFixed(1) ?? '—'}
+                              {rec.team.toa ? ` · TOA ${rec.team.toa.toaNpOpr.toFixed(1)}` : ''}
                             </span>
                           )}
                         </div>
