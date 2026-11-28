@@ -316,7 +316,7 @@ export async function GET(request: Request) {
       }),
       fetchPitScoutingData(resolvedEvent, titles).catch((err) => {
         console.warn('No se pudieron cargar pestañas de Pit Scouting:', err);
-        return { pitRows: [], photoMetaRows: [], pitEventCode: resolvedEvent };
+        return { pitRows: [], photoMetaRows: [], fallbackPhotoMetaRows: [], pitEventCode: resolvedEvent };
       }),
     ]);
 
@@ -328,11 +328,10 @@ export async function GET(request: Request) {
     // 0. Parse Pit_Fotos metadata (columns A..I) and Pit_BIOBUZZ (columns A..S)
     const photoMetaById = new Map<string, PitPhotoMeta>();
     const photosByTeam = new Map<number, PitPhotoMeta[]>();
-    for (const r of rawPit.photoMetaRows) {
+    const parseMetaRow = (r: unknown[]): PitPhotoMeta | null => {
       const photoId = String(r[1] ?? '').trim();
-      if (!photoId || photoMetaById.has(photoId)) continue;
-      const teamNum = toNum(r[2], 0);
-      const meta: PitPhotoMeta = {
+      if (!photoId) return null;
+      return {
         photoId,
         eventCode: rawPit.pitEventCode || resolvedEvent,
         fileName: String(r[3] ?? 'photo'),
@@ -341,12 +340,25 @@ export async function GET(request: Request) {
         sizeBytes: toNum(r[8], 0),
         timestamp: formatSerialDate(r[0]),
       };
-      photoMetaById.set(photoId, meta);
+    };
+
+    for (const r of rawPit.photoMetaRows) {
+      const meta = parseMetaRow(r);
+      if (!meta || photoMetaById.has(meta.photoId)) continue;
+      const teamNum = toNum(r[2], 0);
+      photoMetaById.set(meta.photoId, meta);
       if (teamNum > 0) {
         const list = photosByTeam.get(teamNum) || [];
         list.push(meta);
         photosByTeam.set(teamNum, list);
       }
+    }
+
+    const fallbackPhotoMetaById = new Map<string, PitPhotoMeta>();
+    for (const r of rawPit.fallbackPhotoMetaRows || []) {
+      const meta = parseMetaRow(r);
+      if (!meta || fallbackPhotoMetaById.has(meta.photoId)) continue;
+      fallbackPhotoMetaById.set(meta.photoId, meta);
     }
 
     const pitByTeam = new Map<number, PitProfile>();
@@ -376,15 +388,17 @@ export async function GET(request: Request) {
         for (const p of existing.photos) mergedPhotosMap.set(p.photoId, p);
       }
       for (const pid of rowPhotoIds) {
-        const meta = photoMetaById.get(pid) || {
-          photoId: pid,
-          eventCode: rawPit.pitEventCode || resolvedEvent,
-          fileName: 'photo',
-          mimeType: 'image/jpeg',
-          caption: 'Vista General',
-          sizeBytes: 0,
-          timestamp: '',
-        };
+        const meta =
+          photoMetaById.get(pid) ||
+          fallbackPhotoMetaById.get(pid) || {
+            photoId: pid,
+            eventCode: rawPit.pitEventCode || resolvedEvent,
+            fileName: 'photo',
+            mimeType: 'image/jpeg',
+            caption: 'Vista General',
+            sizeBytes: 0,
+            timestamp: '',
+          };
         mergedPhotosMap.set(pid, meta);
       }
       for (const p of photosByTeam.get(teamNum) || []) {

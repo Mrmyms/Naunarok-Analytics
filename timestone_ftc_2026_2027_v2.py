@@ -54,9 +54,13 @@ from gspread_dataframe import set_with_dataframe
 EVENT: str = os.environ.get("TIMESTONE_EVENT", "MXTLQ")
 FTCSCOUT_CODE: Optional[str] = os.environ.get("TIMESTONE_FTCSCOUT_CODE") or None
 FTCSCOUT_SEASON: int = int(os.environ.get("TIMESTONE_SEASON", "2026"))
-SHEET_ID: str = os.environ.get(
-    "GOOGLE_SHEET_ID",
-    "1e6LXPnQFsIYImBLn3JrOv7h2Bo1il3hIHWJLRFJbWTQ",
+_FROZEN_LEGACY_SHEET_ID: str = "1e6LXPnQFsIYImBLn3JrOv7h2Bo1il3hIHWJLRFJbWTQ"
+_ACTIVE_DEFAULT_SHEET_ID: str = "1NpKSIYrjweCCvL2sHsruW16XLvVnop4Ib0AAKUl8mGw"
+_env_sheet_id: str = os.environ.get("GOOGLE_SHEET_ID", "").strip()
+SHEET_ID: str = (
+    _ACTIVE_DEFAULT_SHEET_ID
+    if (not _env_sheet_id or _env_sheet_id == _FROZEN_LEGACY_SHEET_ID)
+    else _env_sheet_id
 )
 SHEET_NAME: str = os.environ.get("TIMESTONE_SHEET_NAME", "Scouting 2026-2027 FTC")
 FORM_URL: str = (

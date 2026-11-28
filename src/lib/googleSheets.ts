@@ -3,7 +3,13 @@ import fs from 'fs';
 import path from 'path';
 
 let cachedCreds: { client_email: string; private_key: string } | null = null;
-const sheetId = process.env.GOOGLE_SHEET_ID || '1e6LXPnQFsIYImBLn3JrOv7h2Bo1il3hIHWJLRFJbWTQ';
+const FROZEN_LEGACY_SHEET_ID = '1e6LXPnQFsIYImBLn3JrOv7h2Bo1il3hIHWJLRFJbWTQ';
+const ACTIVE_DEFAULT_SHEET_ID = '1NpKSIYrjweCCvL2sHsruW16XLvVnop4Ib0AAKUl8mGw';
+const envSheetId = process.env.GOOGLE_SHEET_ID?.trim();
+const sheetId =
+  !envSheetId || envSheetId === FROZEN_LEGACY_SHEET_ID
+    ? ACTIVE_DEFAULT_SHEET_ID
+    : envSheetId;
 
 const EVENT_TAB_PREFIXES = [
   'Captura_BIOBUZZ_',
@@ -273,6 +279,7 @@ export async function fetchPitScoutingData(
 ): Promise<{
   pitRows: unknown[][];
   photoMetaRows: unknown[][];
+  fallbackPhotoMetaRows: unknown[][];
   pitEventCode: string;
 }> {
   const sheets = getSheetsReadonlyClient();
@@ -282,16 +289,19 @@ export async function fetchPitScoutingData(
   const pitTab = normalizedEvent ? `Pit_BIOBUZZ_${normalizedEvent}` : 'Pit_BIOBUZZ';
   const photosTab = normalizedEvent ? `Pit_Fotos_${normalizedEvent}` : 'Pit_Fotos';
 
-  const ranges: { key: 'pit' | 'photos'; range: string }[] = [];
+  const ranges: { key: 'pit' | 'photos' | 'fallbackPhotos'; range: string }[] = [];
   if (titles.includes(pitTab)) {
     ranges.push({ key: 'pit', range: formatSheetRange(pitTab, 'A1:S') });
   }
   if (titles.includes(photosTab)) {
     ranges.push({ key: 'photos', range: formatSheetRange(photosTab, 'A2:I') });
   }
+  if (normalizedEvent && photosTab !== 'Pit_Fotos' && titles.includes('Pit_Fotos')) {
+    ranges.push({ key: 'fallbackPhotos', range: formatSheetRange('Pit_Fotos', 'A2:I') });
+  }
 
   if (ranges.length === 0) {
-    return { pitRows: [], photoMetaRows: [], pitEventCode: normalizedEvent };
+    return { pitRows: [], photoMetaRows: [], fallbackPhotoMetaRows: [], pitEventCode: normalizedEvent };
   }
 
   const batchRes = await sheets.spreadsheets.values.batchGet({
@@ -303,14 +313,16 @@ export async function fetchPitScoutingData(
   const valueRanges = batchRes.data.valueRanges || [];
   let pitRows: unknown[][] = [];
   let photoMetaRows: unknown[][] = [];
+  let fallbackPhotoMetaRows: unknown[][] = [];
 
   ranges.forEach((item, idx) => {
     const values = valueRanges[idx]?.values || [];
     if (item.key === 'pit') pitRows = values;
     if (item.key === 'photos') photoMetaRows = values;
+    if (item.key === 'fallbackPhotos') fallbackPhotoMetaRows = values;
   });
 
-  return { pitRows, photoMetaRows, pitEventCode: normalizedEvent };
+  return { pitRows, photoMetaRows, fallbackPhotoMetaRows, pitEventCode: normalizedEvent };
 }
 
 type PhotoChunkMatch = {
