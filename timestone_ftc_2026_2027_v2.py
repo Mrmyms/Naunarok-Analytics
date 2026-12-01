@@ -40,10 +40,13 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
-import gspread
 import numpy as np
 import pandas as pd
-from gspread_dataframe import set_with_dataframe
+
+try:
+    import gspread  # type: ignore
+except ImportError:  # pragma: no cover - gspread es opcional tras migración a Neon
+    gspread = None  # type: ignore
 
 
 # %%
@@ -106,7 +109,7 @@ def _load_local_env_defaults() -> None:
             pass
 
 
-def authenticate_gspread(creds_json_path: Optional[str] = None) -> gspread.Client:
+def authenticate_gspread(creds_json_path: Optional[str] = None) -> Any:
     """Autentica y devuelve un cliente autorizado de ``gspread``.
 
     Orden de resolución:
@@ -157,10 +160,10 @@ def authenticate_gspread(creds_json_path: Optional[str] = None) -> gspread.Clien
 
 
 def open_spreadsheet(
-    gc: gspread.Client,
+    gc: Any,
     sheet_id: Optional[str] = None,
     sheet_name: Optional[str] = None,
-) -> gspread.Spreadsheet:
+) -> Any:
     """Abre el Spreadsheet por ID (preferido) con respaldo por nombre."""
     resolved_id = (sheet_id or "").strip()
     if resolved_id:
@@ -757,7 +760,7 @@ def _rename_with_aliases(df: pd.DataFrame, aliases: Dict[str, str]) -> pd.DataFr
     return df.rename(columns=rename_map)
 
 
-def _read_worksheet_df(spreadsheet: gspread.Spreadsheet, title: str) -> pd.DataFrame:
+def _read_worksheet_df(spreadsheet: Any, title: str) -> pd.DataFrame:
     """Lee una pestaña de Google Sheets a ``DataFrame`` limpiando encabezados."""
     ws = spreadsheet.worksheet(title)
     df = pd.DataFrame(ws.get_all_records())
@@ -824,7 +827,7 @@ def _ensure_match_defaults(matches_df: pd.DataFrame) -> pd.DataFrame:
 
 
 def load_event_data(
-    spreadsheet: gspread.Spreadsheet,
+    spreadsheet: Any,
     event_code: str,
     ftcscout_code: Optional[str] = None,
     season: int = FTCSCOUT_SEASON,
@@ -2117,10 +2120,14 @@ def build_export_tables(
 # ==============================================================================
 
 def upload_dataframes(
-    gss_obj: gspread.Spreadsheet,
+    gss_obj: Any,
     dataframes_dict: Dict[str, pd.DataFrame],
 ) -> None:
-    """Sube las 6 pestañas de salida a Google Sheets creando o limpiando cada hoja."""
+    """Sube las 6 pestañas de salida a Google Sheets (modo legado opcional)."""
+    if gspread is None:
+        raise RuntimeError("gspread no está instalado; usa upload_dataframes_to_db para Neon Postgres.")
+    from gspread_dataframe import set_with_dataframe  # type: ignore
+
     for tab_name, df in dataframes_dict.items():
         if df is None or df.empty:
             try:
@@ -2144,10 +2151,655 @@ def upload_dataframes(
     print("[OK] Todas las tablas fueron exportadas exitosamente a Google Sheets.")
 
 
+# %%
+# ==============================================================================
+# CELL 7B — Integración con Neon Postgres (Lectura y Escritura)
+# ==============================================================================
+
+
+def connect_neon(database_url: Optional[str] = None) -> Any:
+    """Abre una conexión ``psycopg`` hacia Neon Postgres usando ``DATABASE_URL``."""
+    _load_local_env_defaults()
+    url = (
+        (database_url or "").strip()
+        or os.environ.get("DATABASE_URL", "").strip()
+        or os.environ.get("POSTGRES_URL", "").strip()
+    )
+    if not url:
+        raise RuntimeError(
+            "Falta DATABASE_URL (o POSTGRES_URL) en el entorno o .env.local para conectar con Neon."
+        )
+    import psycopg  # type: ignore
+
+    return psycopg.connect(url, autocommit=True)
+
+
+def ensure_db_schema(conn: Any) -> None:
+    """Crea de forma idempotente las tablas compartidas de Scouting y Timestone."""
+    ddl_statements = [
+        """
+        CREATE TABLE IF NOT EXISTS match_scouting (
+          id BIGSERIAL PRIMARY KEY,
+          queue_id TEXT UNIQUE,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL DEFAULT '',
+          event_name TEXT NOT NULL DEFAULT '',
+          match_level TEXT NOT NULL DEFAULT 'Quals',
+          match_number INTEGER NOT NULL DEFAULT 0,
+          team_number INTEGER NOT NULL DEFAULT 0,
+          alliance TEXT NOT NULL DEFAULT 'AZUL',
+          scouter TEXT NOT NULL DEFAULT 'Scouter 4010',
+          start_pos TEXT NOT NULL DEFAULT 'Sin pos.',
+          robot_status TEXT NOT NULL DEFAULT '100% Operativo',
+          minor_fouls INTEGER NOT NULL DEFAULT 0,
+          major_fouls INTEGER NOT NULL DEFAULT 0,
+          card_status TEXT NOT NULL DEFAULT 'Ninguna',
+          driver_rating INTEGER NOT NULL DEFAULT 3,
+          notes TEXT NOT NULL DEFAULT '',
+          auto_pts INTEGER NOT NULL DEFAULT 0,
+          teleop_pts INTEGER NOT NULL DEFAULT 0,
+          foul_pts INTEGER NOT NULL DEFAULT 0,
+          net_pts INTEGER NOT NULL DEFAULT 0,
+          metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+          captured_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS pit_scouting (
+          id BIGSERIAL PRIMARY KEY,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL DEFAULT '',
+          team_number INTEGER NOT NULL,
+          team_name TEXT NOT NULL DEFAULT '',
+          scouter TEXT NOT NULL DEFAULT 'Scouter 4010',
+          chassis_type TEXT NOT NULL DEFAULT '',
+          weight_lb NUMERIC(8, 2),
+          driver_hours TEXT NOT NULL DEFAULT '',
+          preferred_role TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          specs JSONB NOT NULL DEFAULT '{}'::jsonb,
+          photo_ids TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+          captured_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS pit_photos (
+          photo_id TEXT PRIMARY KEY,
+          pit_entry_id BIGINT REFERENCES pit_scouting(id) ON DELETE SET NULL,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL DEFAULT '',
+          team_number INTEGER NOT NULL DEFAULT 0,
+          file_name TEXT NOT NULL DEFAULT 'photo.jpg',
+          mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+          caption TEXT NOT NULL DEFAULT '',
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          blob_url TEXT,
+          image_data BYTEA,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS timestone_rankings (
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          team_number INTEGER NOT NULL,
+          rank_epa INTEGER NOT NULL DEFAULT 0,
+          team_name TEXT NOT NULL DEFAULT '',
+          matches INTEGER NOT NULL DEFAULT 0,
+          epa DOUBLE PRECISION NOT NULL DEFAULT 0,
+          epa_operational DOUBLE PRECISION NOT NULL DEFAULT 0,
+          score_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          auto_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          tele_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          end_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          fouls_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          tips_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          can_top_nectar BOOLEAN NOT NULL DEFAULT FALSE,
+          flores_top DOUBLE PRECISION NOT NULL DEFAULT 0,
+          piezas_flor DOUBLE PRECISION NOT NULL DEFAULT 0,
+          reliability_pct DOUBLE PRECISION NOT NULL DEFAULT 100,
+          excluded_old_failures INTEGER NOT NULL DEFAULT 0,
+          pos_estimada TEXT NOT NULL DEFAULT 'NONE',
+          opr DOUBLE PRECISION,
+          dpr DOUBLE PRECISION,
+          ccwm DOUBLE PRECISION,
+          rank_off INTEGER,
+          rank_def INTEGER,
+          rank_comb_avg DOUBLE PRECISION,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (program, season, event_code, team_number)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS timestone_match_sims (
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          match_level TEXT NOT NULL DEFAULT 'Quals',
+          match_number INTEGER NOT NULL,
+          jugado BOOLEAN NOT NULL DEFAULT FALSE,
+          red1 INTEGER NOT NULL DEFAULT 0,
+          red2 INTEGER NOT NULL DEFAULT 0,
+          blue1 INTEGER NOT NULL DEFAULT 0,
+          blue2 INTEGER NOT NULL DEFAULT 0,
+          red_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          blue_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          red_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
+          blue_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
+          tie_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+          ganador_est TEXT NOT NULL DEFAULT 'EMPATE',
+          red_flores_tap DOUBLE PRECISION NOT NULL DEFAULT 0,
+          blue_flores_tap DOUBLE PRECISION NOT NULL DEFAULT 0,
+          red_auto_conflict BOOLEAN NOT NULL DEFAULT FALSE,
+          blue_auto_conflict BOOLEAN NOT NULL DEFAULT FALSE,
+          red_rps_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          blue_rps_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          red_real DOUBLE PRECISION,
+          blue_real DOUBLE PRECISION,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (program, season, event_code, match_level, match_number)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS timestone_standings (
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          team_number INTEGER NOT NULL,
+          rank_proyectado INTEGER NOT NULL DEFAULT 0,
+          team_name TEXT NOT NULL DEFAULT '',
+          pj_jugados INTEGER NOT NULL DEFAULT 0,
+          pj_restantes INTEGER NOT NULL DEFAULT 0,
+          pj_sim INTEGER NOT NULL DEFAULT 0,
+          rps_reales DOUBLE PRECISION NOT NULL DEFAULT 0,
+          rps_totales DOUBLE PRECISION NOT NULL DEFAULT 0,
+          rp_promedio DOUBLE PRECISION NOT NULL DEFAULT 0,
+          score_acumulado DOUBLE PRECISION NOT NULL DEFAULT 0,
+          score_promedio DOUBLE PRECISION NOT NULL DEFAULT 0,
+          rank_min INTEGER NOT NULL DEFAULT 0,
+          rank_max INTEGER NOT NULL DEFAULT 0,
+          prob_top4_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (program, season, event_code, team_number)
+        )
+        """,
+    ]
+    with conn.cursor() as cur:
+        for stmt in ddl_statements:
+            cur.execute(stmt)
+    conn.commit()
+
+
+def _py_int(val: Any, default: int = 0) -> int:
+    if val is None or val == "" or pd.isna(val):
+        return default
+    return int(round(float(val)))
+
+
+def _py_float(val: Any, default: float = 0.0) -> float:
+    if val is None or val == "" or pd.isna(val):
+        return default
+    return float(val)
+
+
+def _py_opt_int(val: Any) -> Optional[int]:
+    if val is None or val == "" or pd.isna(val):
+        return None
+    return int(round(float(val)))
+
+
+def _py_opt_float(val: Any) -> Optional[float]:
+    if val is None or val == "" or pd.isna(val):
+        return None
+    return float(val)
+
+
+def _py_bool(val: Any) -> bool:
+    if isinstance(val, (bool, np.bool_)):
+        return bool(val)
+    if val is None or pd.isna(val):
+        return False
+    if isinstance(val, (int, float, np.integer, np.floating)):
+        return bool(val)
+    return str(val).strip().upper() in {"SI", "SÍ", "TRUE", "1", "YES"}
+
+
+def _py_str(val: Any, default: str = "") -> str:
+    if val is None or pd.isna(val):
+        return default
+    return str(val)
+
+
+def _db_rows_to_scouting_df(rows: Iterable[Tuple[Any, ...]]) -> pd.DataFrame:
+    """Convierte filas de ``match_scouting`` (Postgres) al DataFrame canónico de Timestone."""
+    records: List[Dict[str, Any]] = []
+    for row in rows:
+        (
+            match_number,
+            team_number,
+            alliance,
+            start_pos,
+            robot_status,
+            minor_fouls,
+            major_fouls,
+            card_status,
+            driver_rating,
+            notes,
+            metrics_raw,
+        ) = row
+
+        m_id = normalise_match_id(match_number)
+        t_id = int(to_numeric_safe(team_number, 0))
+        if m_id is None or t_id <= 0:
+            continue
+
+        if isinstance(metrics_raw, str):
+            try:
+                m = json.loads(metrics_raw)
+            except ValueError:
+                m = {}
+        elif isinstance(metrics_raw, dict):
+            m = metrics_raw
+        else:
+            m = {}
+
+        records.append({
+            "MATCH": int(m_id),
+            "EQUIPO": t_id,
+            "ALIANZA": str(alliance or "AZUL").strip().upper(),
+            "POS INICIAL": str(start_pos or "Sin pos.").strip(),
+            "AUTO LEAVE": "SI" if to_bool_flag(m.get("autoLeave")) else "NO",
+            "AUTO PARK": "SI" if to_bool_flag(m.get("autoPark")) else "NO",
+            "AUTO HIVE POLEN": to_numeric_safe(m.get("autoHivePollen"), 0.0),
+            "AUTO HIVE NÉCTAR": to_numeric_safe(m.get("autoHiveNectar"), 0.0),
+            "AUTO FLOR POLEN": to_numeric_safe(m.get("autoFlowerPollen"), 0.0),
+            "AUTO FLOR NÉCTAR": to_numeric_safe(m.get("autoFlowerNectar"), 0.0),
+            "TELE HIVE POLEN": to_numeric_safe(m.get("teleopHivePollen"), 0.0),
+            "TELE HIVE NÉCTAR": to_numeric_safe(m.get("teleopHiveNectar"), 0.0),
+            "PROPIEDAD FLOR": parse_flower_ownership(m.get("flowerOwner", 0)),
+            "TELE FLOR POLEN": to_numeric_safe(m.get("flowerPollen"), 0.0),
+            "TELE FLOR NÉCTAR": to_numeric_safe(m.get("flowerNectar"), 0.0),
+            "BOTTOM NÉCTAR": "SI" if to_bool_flag(m.get("bottomNectar")) else "NO",
+            "GARDEN PIEZAS": to_numeric_safe(m.get("gardenElements"), 0.0),
+            "DEFENSA GARDEN": "SI" if to_bool_flag(m.get("gardenDescore")) else "NO",
+            "ENDGAME PARK": "SI" if to_bool_flag(m.get("teleopPark")) else "NO",
+            "ESTATUS ROBOT": str(robot_status or "100% Operativo").strip(),
+            "FALTAS MENORES": to_numeric_safe(minor_fouls, 0.0),
+            "FALTAS GRAVES": to_numeric_safe(major_fouls, 0.0),
+            "TARJETAS": str(card_status or "Ninguna").strip(),
+            "PILOTO": to_numeric_safe(driver_rating, 3.0),
+            "NOTAS": str(notes or ""),
+        })
+
+    if not records:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(records)
+    df["_row_order"] = np.arange(len(df))
+    df = df.sort_values(["MATCH", "_row_order"], kind="mergesort")
+    dup_count = int(df.duplicated(subset=["MATCH", "EQUIPO"], keep="last").sum())
+    if dup_count > 0:
+        print(f"[WARN] {dup_count} registros duplicados (MATCH, EQUIPO); se conservó el más reciente.")
+    df = df.drop_duplicates(subset=["MATCH", "EQUIPO"], keep="last")
+    return df.drop(columns=["_row_order"]).reset_index(drop=True)
+
+
+def load_event_data_from_db(
+    conn: Any,
+    event_code: str,
+    ftcscout_code: Optional[str] = None,
+    season: int = FTCSCOUT_SEASON,
+    program: str = "FTC",
+    use_ftcscout: bool = True,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Carga ``scouting_df``, ``teams_names_df`` y ``matches_df`` desde Neon Postgres + FTCScout."""
+    norm_event = event_code.strip().upper()
+    norm_program = program.strip().upper() or "FTC"
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT match_number, team_number, alliance, start_pos, robot_status,
+                   minor_fouls, major_fouls, card_status, driver_rating, notes, metrics
+            FROM match_scouting
+            WHERE program = %s AND season = %s AND event_code = %s
+            ORDER BY match_number ASC, created_at ASC, id ASC
+            """,
+            (norm_program, int(season), norm_event),
+        )
+        scouting_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT team_number, team_name
+            FROM pit_scouting
+            WHERE program = %s AND season = %s AND event_code = %s
+            ORDER BY created_at ASC, id ASC
+            """,
+            (norm_program, int(season), norm_event),
+        )
+        pit_rows = cur.fetchall()
+
+    scouting_df = _db_rows_to_scouting_df(scouting_rows)
+
+    ftc_data: Optional[Dict[str, Any]] = None
+    if use_ftcscout:
+        lookup_code = (ftcscout_code or norm_event).strip().upper()
+        ftc_data = fetch_ftcscout_event(lookup_code, season=season)
+    ftc_found = ftc_data is not None
+
+    ftc_teams_df = (
+        _parse_ftcscout_teams(ftc_data)
+        if ftc_data
+        else pd.DataFrame(columns=["Team ID", "Names"])
+    )
+
+    name_lookup: Dict[int, str] = {}
+    for _, r in ftc_teams_df.iterrows():
+        name_lookup[int(r["Team ID"])] = str(r["Names"]).strip()
+
+    for t_num_raw, t_name_raw in pit_rows:
+        tid = int(to_numeric_safe(t_num_raw, 0))
+        tname = str(t_name_raw or "").strip()
+        if tid > 0 and (tid not in name_lookup or (tname and not tname.startswith("Equipo "))):
+            if tname:
+                name_lookup[tid] = tname
+
+    if not scouting_df.empty and "EQUIPO" in scouting_df.columns:
+        for tid in scouting_df["EQUIPO"].unique():
+            tid_int = int(tid)
+            if tid_int > 0 and tid_int not in name_lookup:
+                name_lookup[tid_int] = f"Equipo {tid_int}"
+
+    teams_names_df = (
+        pd.DataFrame([{"Team ID": tid, "Names": name_lookup[tid]} for tid in sorted(name_lookup)])
+        if name_lookup
+        else pd.DataFrame(columns=["Team ID", "Names"])
+    )
+
+    ftc_matches_df = _parse_ftcscout_matches(ftc_data) if ftc_data else pd.DataFrame()
+    if not ftc_matches_df.empty:
+        matches_df = _ensure_match_defaults(ftc_matches_df)
+    elif ftc_found:
+        print(f"[INFO] [{norm_event}] Evento encontrado en FTCScout sin matches publicados todavía.")
+        matches_df = _ensure_match_defaults(pd.DataFrame())
+    else:
+        matches_list: List[Dict[str, Any]] = []
+        if not scouting_df.empty and {"MATCH", "ALIANZA", "EQUIPO"}.issubset(scouting_df.columns):
+            for m_num, group in scouting_df.groupby("MATCH", sort=True):
+                alianza_upper = group["ALIANZA"].astype(str).str.upper()
+                reds = group[alianza_upper.str.contains("ROJ|RED", na=False)]["EQUIPO"].unique().tolist()
+                blues = group[alianza_upper.str.contains("AZU|BLU", na=False)]["EQUIPO"].unique().tolist()
+                matches_list.append({
+                    "match_code": int(m_num),
+                    "tournament_level": "Quals",
+                    "has_been_played": False,
+                    "RED1": int(reds[0]) if len(reds) > 0 else 0,
+                    "RED2": int(reds[1]) if len(reds) > 1 else 0,
+                    "BLUE1": int(blues[0]) if len(blues) > 0 else 0,
+                    "BLUE2": int(blues[1]) if len(blues) > 1 else 0,
+                })
+        matches_df = _ensure_match_defaults(pd.DataFrame(matches_list))
+
+    return scouting_df, teams_names_df, matches_df
+
+
+def upload_dataframes_to_db(
+    conn: Any,
+    event_code: str,
+    ranking_df: pd.DataFrame,
+    sim_matches_df: pd.DataFrame,
+    df_standings: pd.DataFrame,
+    program: str = "FTC",
+    season: int = FTCSCOUT_SEASON,
+) -> None:
+    """Guarda los resultados de Timestone en Neon Postgres dentro de una transacción."""
+    norm_event = event_code.strip().upper()
+    norm_program = program.strip().upper() or "FTC"
+    season_int = int(season)
+    now_ts = datetime.now(timezone.utc)
+
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM timestone_rankings WHERE program = %s AND season = %s AND event_code = %s",
+                (norm_program, season_int, norm_event),
+            )
+            if ranking_df is not None and not ranking_df.empty:
+                ranking_records = [
+                    (
+                        norm_program,
+                        season_int,
+                        norm_event,
+                        _py_int(r.get("Team ID")),
+                        _py_int(r.get("Rank_EPA")),
+                        _py_str(r.get("Nombre")),
+                        _py_int(r.get("Matches")),
+                        _py_float(r.get("EPA")),
+                        _py_float(r.get("EPA_Operativo")),
+                        _py_float(r.get("Score Est")),
+                        _py_float(r.get("Auto Est")),
+                        _py_float(r.get("Tele Est")),
+                        _py_float(r.get("End Est")),
+                        _py_float(r.get("Faltas Est")),
+                        _py_float(r.get("Tips Est")),
+                        _py_bool(r.get("Top Nectar")),
+                        _py_float(r.get("Flores TOP")),
+                        _py_float(r.get("Piezas Flor")),
+                        _py_float(r.get("Confiabilidad %"), 100.0),
+                        _py_int(r.get("Fallas_Excluidas")),
+                        _py_str(r.get("Pos Estimada"), "NONE"),
+                        _py_opt_float(r.get("OPR")),
+                        _py_opt_float(r.get("DPR")),
+                        _py_opt_float(r.get("CCWM")),
+                        _py_opt_int(r.get("Rank_Ofensivo")),
+                        _py_opt_int(r.get("Rank_Defensivo")),
+                        _py_opt_float(r.get("Rank_OPR_DPR_Prom")),
+                        now_ts,
+                    )
+                    for _, r in ranking_df.iterrows()
+                ]
+                cur.executemany(
+                    """
+                    INSERT INTO timestone_rankings (
+                      program, season, event_code, team_number, rank_epa, team_name, matches,
+                      epa, epa_operational, score_est, auto_est, tele_est, end_est, fouls_est,
+                      tips_est, can_top_nectar, flores_top, piezas_flor, reliability_pct,
+                      excluded_old_failures, pos_estimada, opr, dpr, ccwm,
+                      rank_off, rank_def, rank_comb_avg, updated_at
+                    )
+                    VALUES (
+                      %s, %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s
+                    )
+                    ON CONFLICT (program, season, event_code, team_number) DO UPDATE SET
+                      rank_epa = EXCLUDED.rank_epa,
+                      team_name = EXCLUDED.team_name,
+                      matches = EXCLUDED.matches,
+                      epa = EXCLUDED.epa,
+                      epa_operational = EXCLUDED.epa_operational,
+                      score_est = EXCLUDED.score_est,
+                      auto_est = EXCLUDED.auto_est,
+                      tele_est = EXCLUDED.tele_est,
+                      end_est = EXCLUDED.end_est,
+                      fouls_est = EXCLUDED.fouls_est,
+                      tips_est = EXCLUDED.tips_est,
+                      can_top_nectar = EXCLUDED.can_top_nectar,
+                      flores_top = EXCLUDED.flores_top,
+                      piezas_flor = EXCLUDED.piezas_flor,
+                      reliability_pct = EXCLUDED.reliability_pct,
+                      excluded_old_failures = EXCLUDED.excluded_old_failures,
+                      pos_estimada = EXCLUDED.pos_estimada,
+                      opr = EXCLUDED.opr,
+                      dpr = EXCLUDED.dpr,
+                      ccwm = EXCLUDED.ccwm,
+                      rank_off = EXCLUDED.rank_off,
+                      rank_def = EXCLUDED.rank_def,
+                      rank_comb_avg = EXCLUDED.rank_comb_avg,
+                      updated_at = EXCLUDED.updated_at
+                    """,
+                    ranking_records,
+                )
+
+            cur.execute(
+                "DELETE FROM timestone_match_sims WHERE program = %s AND season = %s AND event_code = %s",
+                (norm_program, season_int, norm_event),
+            )
+            if sim_matches_df is not None and not sim_matches_df.empty:
+                sim_records = [
+                    (
+                        norm_program,
+                        season_int,
+                        norm_event,
+                        _py_str(r.get("Nivel"), "Quals"),
+                        _py_int(r.get("Match")),
+                        _py_bool(r.get("Jugado")),
+                        _py_int(r.get("RED1")),
+                        _py_int(r.get("RED2")),
+                        _py_int(r.get("BLUE1")),
+                        _py_int(r.get("BLUE2")),
+                        _py_float(r.get("Red Est")),
+                        _py_float(r.get("Blue Est")),
+                        _py_float(r.get("Red Win %"), 50.0),
+                        _py_float(r.get("Blue Win %"), 50.0),
+                        _py_float(r.get("Tie %")),
+                        _py_str(r.get("Ganador Est"), "EMPATE"),
+                        _py_float(r.get("Red Flores Tap.")),
+                        _py_float(r.get("Blue Flores Tap.")),
+                        _py_bool(r.get("Red Conflicto Auto")),
+                        _py_bool(r.get("Blue Conflicto Auto")),
+                        _py_float(r.get("Red RPs Est")),
+                        _py_float(r.get("Blue RPs Est")),
+                        _py_opt_float(r.get("Red Real")),
+                        _py_opt_float(r.get("Blue Real")),
+                        now_ts,
+                    )
+                    for _, r in sim_matches_df.iterrows()
+                ]
+                cur.executemany(
+                    """
+                    INSERT INTO timestone_match_sims (
+                      program, season, event_code, match_level, match_number, jugado,
+                      red1, red2, blue1, blue2, red_est, blue_est,
+                      red_win_pct, blue_win_pct, tie_pct, ganador_est,
+                      red_flores_tap, blue_flores_tap, red_auto_conflict, blue_auto_conflict,
+                      red_rps_est, blue_rps_est, red_real, blue_real, updated_at
+                    )
+                    VALUES (
+                      %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s,
+                      %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (program, season, event_code, match_level, match_number) DO UPDATE SET
+                      jugado = EXCLUDED.jugado,
+                      red1 = EXCLUDED.red1,
+                      red2 = EXCLUDED.red2,
+                      blue1 = EXCLUDED.blue1,
+                      blue2 = EXCLUDED.blue2,
+                      red_est = EXCLUDED.red_est,
+                      blue_est = EXCLUDED.blue_est,
+                      red_win_pct = EXCLUDED.red_win_pct,
+                      blue_win_pct = EXCLUDED.blue_win_pct,
+                      tie_pct = EXCLUDED.tie_pct,
+                      ganador_est = EXCLUDED.ganador_est,
+                      red_flores_tap = EXCLUDED.red_flores_tap,
+                      blue_flores_tap = EXCLUDED.blue_flores_tap,
+                      red_auto_conflict = EXCLUDED.red_auto_conflict,
+                      blue_auto_conflict = EXCLUDED.blue_auto_conflict,
+                      red_rps_est = EXCLUDED.red_rps_est,
+                      blue_rps_est = EXCLUDED.blue_rps_est,
+                      red_real = EXCLUDED.red_real,
+                      blue_real = EXCLUDED.blue_real,
+                      updated_at = EXCLUDED.updated_at
+                    """,
+                    sim_records,
+                )
+
+            cur.execute(
+                "DELETE FROM timestone_standings WHERE program = %s AND season = %s AND event_code = %s",
+                (norm_program, season_int, norm_event),
+            )
+            if df_standings is not None and not df_standings.empty:
+                standing_records = [
+                    (
+                        norm_program,
+                        season_int,
+                        norm_event,
+                        _py_int(r.get("Team ID")),
+                        _py_int(r.get("Rank_Proyectado")),
+                        _py_str(r.get("Nombre")),
+                        _py_int(r.get("PJ_Jugados")),
+                        _py_int(r.get("PJ_Restantes")),
+                        _py_int(r.get("PJ_Sim")),
+                        _py_float(r.get("RPs_Reales")),
+                        _py_float(r.get("RPs_Totales")),
+                        _py_float(r.get("RP_Promedio")),
+                        _py_float(r.get("Score_Acumulado")),
+                        _py_float(r.get("Score_Promedio")),
+                        _py_int(r.get("Rank_Min")),
+                        _py_int(r.get("Rank_Max")),
+                        _py_float(r.get("Prob_Top4_Pct")),
+                        now_ts,
+                    )
+                    for _, r in df_standings.iterrows()
+                ]
+                cur.executemany(
+                    """
+                    INSERT INTO timestone_standings (
+                      program, season, event_code, team_number, rank_proyectado, team_name,
+                      pj_jugados, pj_restantes, pj_sim, rps_reales, rps_totales, rp_promedio,
+                      score_acumulado, score_promedio, rank_min, rank_max, prob_top4_pct, updated_at
+                    )
+                    VALUES (
+                      %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (program, season, event_code, team_number) DO UPDATE SET
+                      rank_proyectado = EXCLUDED.rank_proyectado,
+                      team_name = EXCLUDED.team_name,
+                      pj_jugados = EXCLUDED.pj_jugados,
+                      pj_restantes = EXCLUDED.pj_restantes,
+                      pj_sim = EXCLUDED.pj_sim,
+                      rps_reales = EXCLUDED.rps_reales,
+                      rps_totales = EXCLUDED.rps_totales,
+                      rp_promedio = EXCLUDED.rp_promedio,
+                      score_acumulado = EXCLUDED.score_acumulado,
+                      score_promedio = EXCLUDED.score_promedio,
+                      rank_min = EXCLUDED.rank_min,
+                      rank_max = EXCLUDED.rank_max,
+                      prob_top4_pct = EXCLUDED.prob_top4_pct,
+                      updated_at = EXCLUDED.updated_at
+                    """,
+                    standing_records,
+                )
+
+    if not getattr(conn, "autocommit", False):
+        conn.commit()
+
+    print(
+        f"[OK] Tablas Timestone guardadas en Neon Postgres para [{norm_event}] "
+        f"(rankings={len(ranking_df)}, matches={len(sim_matches_df)}, standings={len(df_standings)})."
+    )
+
+
 def run_pipeline(
     event_code: str = EVENT,
     ftcscout_code: Optional[str] = FTCSCOUT_CODE,
     season: int = FTCSCOUT_SEASON,
+    database_url: Optional[str] = None,
+    program: str = "FTC",
     sheet_id: Optional[str] = SHEET_ID,
     sheet_name: str = SHEET_NAME,
     upload: bool = True,
@@ -2156,62 +2808,73 @@ def run_pipeline(
     seed: Optional[int] = None,
     creds_json_path: Optional[str] = None,
 ) -> Dict[str, pd.DataFrame]:
-    """Ejecuta de extremo a extremo la carga, simulación Monte Carlo y exportación."""
-    gc = authenticate_gspread(creds_json_path=creds_json_path)
-    spreadsheet = open_spreadsheet(gc, sheet_id=sheet_id, sheet_name=sheet_name)
+    """Ejecuta de extremo a extremo la carga desde Neon, simulación Monte Carlo y exportación."""
+    norm_event = event_code.strip().upper()
+    conn = connect_neon(database_url=database_url)
+    try:
+        ensure_db_schema(conn)
+        print(f"Conectado a Neon Postgres | Evento activo: [{norm_event}]")
 
-    print(f"Conectado a: '{spreadsheet.title}' | Evento activo: [{event_code}]")
-    print(f"Pestañas disponibles: {[ws.title for ws in spreadsheet.worksheets()]}")
-
-    scouting_df, teams_names_df, matches_df = load_event_data(
-        spreadsheet,
-        event_code=event_code,
-        ftcscout_code=ftcscout_code,
-        season=season,
-        use_ftcscout=use_ftcscout,
-    )
-    print(
-        f"[{event_code}] Scouting: {len(scouting_df)} | "
-        f"Equipos: {len(teams_names_df)} | Matches: {len(matches_df)}"
-    )
-
-    if not teams_names_df.empty:
-        sample_id = int(teams_names_df.iloc[0]["Team ID"])
-        sample_profile = _strip_private_keys(
-            simulate_robot(event_code, sample_id, scouting_df, teams_names_df, matches_df)
+        scouting_df, teams_names_df, matches_df = load_event_data_from_db(
+            conn,
+            event_code=norm_event,
+            ftcscout_code=ftcscout_code,
+            season=season,
+            program=program,
+            use_ftcscout=use_ftcscout,
         )
-        display_table(
-            sample_profile,
-            title=f"=== MUESTRA DE SIMULACIÓN EQUIPO {sample_id} [{event_code}] ===",
+        print(
+            f"[{norm_event}] Scouting: {len(scouting_df)} | "
+            f"Equipos: {len(teams_names_df)} | Matches: {len(matches_df)}"
         )
 
-    ranking_df, df_robots, sim_matches_df, df_red_alliance, df_blue_alliance, df_standings = (
-        build_export_tables(
-            event_code,
-            scouting_df,
-            teams_names_df,
-            matches_df,
-            n_sims=n_sims,
-            seed=seed,
+        if not teams_names_df.empty:
+            sample_id = int(teams_names_df.iloc[0]["Team ID"])
+            sample_profile = _strip_private_keys(
+                simulate_robot(norm_event, sample_id, scouting_df, teams_names_df, matches_df)
+            )
+            display_table(
+                sample_profile,
+                title=f"=== MUESTRA DE SIMULACIÓN EQUIPO {sample_id} [{norm_event}] ===",
+            )
+
+        ranking_df, df_robots, sim_matches_df, df_red_alliance, df_blue_alliance, df_standings = (
+            build_export_tables(
+                norm_event,
+                scouting_df,
+                teams_names_df,
+                matches_df,
+                n_sims=n_sims,
+                seed=seed,
+            )
         )
-    )
 
-    outputs = {
-        f"Ranking_EPA_{event_code}": ranking_df,
-        f"Equipos_Simulados_{event_code}": df_robots,
-        f"Simulacion_Matches_{event_code}": sim_matches_df,
-        f"Rojo_Alianza_{event_code}": df_red_alliance,
-        f"Azul_Alianza_{event_code}": df_blue_alliance,
-        f"Standings_Proy_{event_code}": df_standings,
-    }
+        outputs = {
+            f"Ranking_EPA_{norm_event}": ranking_df,
+            f"Equipos_Simulados_{norm_event}": df_robots,
+            f"Simulacion_Matches_{norm_event}": sim_matches_df,
+            f"Rojo_Alianza_{norm_event}": df_red_alliance,
+            f"Azul_Alianza_{norm_event}": df_blue_alliance,
+            f"Standings_Proy_{norm_event}": df_standings,
+        }
 
-    if upload:
-        upload_dataframes(spreadsheet, outputs)
-    else:
-        print("[DRY-RUN] Simulación completada sin escritura en Google Sheets.")
+        if upload:
+            upload_dataframes_to_db(
+                conn,
+                norm_event,
+                ranking_df,
+                sim_matches_df,
+                df_standings,
+                program=program,
+                season=season,
+            )
+        else:
+            print("[DRY-RUN] Simulación completada sin escritura en Neon Postgres.")
 
-    display_table(ranking_df, title=f"=== TOP EQUIPOS POR EPA [{event_code}] ===")
-    return outputs
+        display_table(ranking_df, title=f"=== TOP EQUIPOS POR EPA [{norm_event}] ===")
+        return outputs
+    finally:
+        conn.close()
 
 
 def _parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -2219,16 +2882,18 @@ def _parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Timestone FTC 2026-2027 — Motor de Scouting y Simulación Monte Carlo"
     )
-    parser.add_argument("--event", default=EVENT, help="Código de evento para pestañas de salida (ej. MXTLQ).")
+    parser.add_argument("--event", default=EVENT, help="Código de evento (ej. MXTLQ).")
     parser.add_argument("--ftcscout-code", default=FTCSCOUT_CODE, help="Código oficial en FTCScout si difiere de --event.")
     parser.add_argument("--season", type=int, default=FTCSCOUT_SEASON, help="Temporada FTCScout (default: 2026).")
-    parser.add_argument("--sheet-id", default=SHEET_ID, help="ID del Google Spreadsheet.")
-    parser.add_argument("--sheet-name", default=SHEET_NAME, help="Nombre de respaldo del Spreadsheet.")
+    parser.add_argument("--program", default="FTC", help="Programa (FTC o FRC, default: FTC).")
+    parser.add_argument("--database-url", default=None, help="Cadena de conexión Neon Postgres opcional.")
+    parser.add_argument("--sheet-id", default=SHEET_ID, help="(Legado) ID del Google Spreadsheet.")
+    parser.add_argument("--sheet-name", default=SHEET_NAME, help="(Legado) Nombre del Spreadsheet.")
     parser.add_argument("--sims", type=int, default=DEFAULT_MC_SIMS, help="Número de corridas Monte Carlo por match.")
     parser.add_argument("--seed", type=int, default=None, help="Semilla opcional para reproducibilidad.")
-    parser.add_argument("--creds", default=None, help="Ruta opcional al JSON de Service Account.")
+    parser.add_argument("--creds", default=None, help="(Legado) Ruta opcional al JSON de Service Account.")
     parser.add_argument("--no-ftcscout", action="store_true", help="Desactiva la consulta a FTCScout API.")
-    parser.add_argument("--dry-run", action="store_true", help="Ejecuta sin sobrescribir Google Sheets.")
+    parser.add_argument("--dry-run", action="store_true", help="Ejecuta sin sobrescribir Neon Postgres.")
     return parser.parse_args(argv)
 
 
@@ -2238,8 +2903,6 @@ if __name__ == "__main__":
             event_code=EVENT,
             ftcscout_code=FTCSCOUT_CODE,
             season=FTCSCOUT_SEASON,
-            sheet_id=SHEET_ID,
-            sheet_name=SHEET_NAME,
             upload=True,
         )
     else:
@@ -2248,11 +2911,10 @@ if __name__ == "__main__":
             event_code=args.event,
             ftcscout_code=args.ftcscout_code,
             season=args.season,
-            sheet_id=args.sheet_id,
-            sheet_name=args.sheet_name,
+            database_url=args.database_url,
+            program=args.program,
             upload=not args.dry_run,
             use_ftcscout=not args.no_ftcscout,
             n_sims=args.sims,
             seed=args.seed,
-            creds_json_path=args.creds,
         )

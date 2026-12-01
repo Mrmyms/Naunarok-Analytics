@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { fetchPitPhotoById } from '@/lib/googleSheets';
+import { fetchPitPhotoByIdFromDb } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,6 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id')?.trim();
-    const eventCode = searchParams.get('event')?.trim() || undefined;
 
     if (!id) {
       return NextResponse.json(
@@ -17,10 +16,26 @@ export async function GET(request: Request) {
       );
     }
 
-    const photo = await fetchPitPhotoById(id, eventCode);
+    const photo = await fetchPitPhotoByIdFromDb(id);
     if (!photo) {
       return NextResponse.json(
         { success: false, error: 'Foto no encontrada' },
+        { status: 404 }
+      );
+    }
+
+    if (photo.blobUrl) {
+      return NextResponse.redirect(photo.blobUrl, {
+        status: 307,
+        headers: {
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    }
+
+    if (!photo.buffer) {
+      return NextResponse.json(
+        { success: false, error: 'Contenido de la foto no disponible' },
         { status: 404 }
       );
     }

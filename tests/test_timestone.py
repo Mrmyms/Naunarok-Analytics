@@ -527,3 +527,74 @@ class TestScheduleEdgeCases:
         assert sorted(teams_a["Team ID"].tolist()) == [4010, 21735]
         assert scouting_b["EQUIPO"].tolist() == [18562]
         assert teams_b["Team ID"].tolist() == [18562]
+
+
+class TestNeonDbHelpers:
+    def test_db_rows_to_scouting_df_maps_metrics_and_deduplicates(self):
+        rows = [
+            (
+                1,
+                4010,
+                "AZUL",
+                "A",
+                "100% Operativo",
+                0,
+                0,
+                "Ninguna",
+                4,
+                "Primer captura",
+                {
+                    "autoLeave": True,
+                    "autoPark": False,
+                    "autoHivePollen": 2,
+                    "teleopHiveNectar": 1,
+                    "flowerOwner": 2,
+                    "gardenElements": 3,
+                    "teleopPark": True,
+                },
+            ),
+            (
+                1,
+                4010,
+                "AZUL",
+                "C",
+                "100% Operativo",
+                1,
+                0,
+                "Ninguna",
+                5,
+                "Captura corregida",
+                {
+                    "autoLeave": True,
+                    "autoPark": True,
+                    "autoHivePollen": 4,
+                    "teleopHiveNectar": 2,
+                    "flowerOwner": 3,
+                    "gardenElements": 5,
+                    "teleopPark": True,
+                },
+            ),
+        ]
+        df = ts._db_rows_to_scouting_df(rows)
+        assert len(df) == 1
+        row = df.iloc[0]
+        assert int(row["MATCH"]) == 1
+        assert int(row["EQUIPO"]) == 4010
+        assert row["POS INICIAL"] == "C"
+        assert row["AUTO LEAVE"] == "SI"
+        assert row["AUTO PARK"] == "SI"
+        assert float(row["AUTO HIVE POLEN"]) == 4.0
+        assert int(row["PROPIEDAD FLOR"]) == 3
+        assert float(row["GARDEN PIEZAS"]) == 5.0
+
+    def test_python_native_type_converters_handle_numpy_and_na(self):
+        assert ts._py_int(np.int64(42)) == 42
+        assert ts._py_int(np.nan, default=7) == 7
+        assert ts._py_float(np.float64(3.5)) == 3.5
+        assert ts._py_opt_float(np.nan) is None
+        assert ts._py_opt_int("") is None
+        assert ts._py_opt_int(np.int64(3)) == 3
+        assert ts._py_bool("SI") is True
+        assert ts._py_bool("NO") is False
+        assert ts._py_bool(np.bool_(True)) is True
+        assert ts._py_str(None, "NONE") == "NONE"

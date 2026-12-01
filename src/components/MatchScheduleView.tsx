@@ -991,7 +991,7 @@ export default function MatchScheduleView({
 
           {timestoneRosterMismatch && (
             <div style={{ fontSize: '12px', color: 'var(--accent-amber)', maxWidth: '580px' }}>
-              Se ocultaron {timestoneMatches.length} filas de Sheets porque no coinciden con los {eventTeams.length} equipos oficiales de {loadedEvent?.code}. Pulsa Timestone para limpiar esas pestañas.
+              Se ocultaron {timestoneMatches.length} filas de Timestone en BD porque no coinciden con los {eventTeams.length} equipos oficiales de {loadedEvent?.code}. Pulsa Timestone para recalcular y limpiar.
             </div>
           )}
 

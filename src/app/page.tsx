@@ -380,8 +380,8 @@ export default function RagnarokAnalyticsPage() {
         nextTeams = Array.isArray(json.teams) ? json.teams : [];
         nextMatches = Array.isArray(json.matches) ? json.matches : [];
       } else {
-        // Código personalizado local (no registrado en FTCScout): permitir activarlo para Timestone/Sheets
-        setEventError(`'${code}' no se encontró en FTCScout ${eventSeason}; activado usando pestañas locales de Google Sheets.`);
+        // Código personalizado local (no registrado en FTCScout): permitir activarlo usando Neon Postgres
+        setEventError(`'${code}' no se encontró en FTCScout ${eventSeason}; activado usando registros locales en Neon Postgres.`);
       }
 
       setLoadedEvent(nextEvent);
@@ -709,7 +709,7 @@ export default function RagnarokAnalyticsPage() {
               aria-expanded={showEventPicker}
               aria-label="Cambiar o buscar evento"
               className={`btn-ghost tabular ${showEventPicker ? 'active' : ''}`}
-              title="Cambiar evento desde Google Sheets o buscar en FTCScout"
+              title="Cambiar evento desde Neon Postgres o buscar en FTCScout"
             >
               <span>{activeEventCode ? `Evento: ${activeEventCode}` : 'Seleccionar evento'}</span>
               <svg
@@ -788,7 +788,7 @@ export default function RagnarokAnalyticsPage() {
               onClick={() => fetchAnalytics()}
               disabled={loading}
               className="btn-rag"
-              title="Recargar datos actuales desde Google Sheets sin recalcular Timestone"
+              title="Recargar datos actuales desde Neon Postgres sin recalcular Timestone"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <polyline points="23 4 23 10 17 10" />
@@ -804,7 +804,7 @@ export default function RagnarokAnalyticsPage() {
         {showEventPicker && (
           <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '10px', borderColor: 'var(--bey-purple)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="panel-title">Selector Dinámico de Evento (FTCScout + Google Sheets)</span>
+              <span className="panel-title">Selector Dinámico de Evento (FTCScout + Neon Postgres)</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 {loadedEvent && loadedEvent.code !== DEFAULT_EVENT_CODE && (
                   <button
@@ -878,7 +878,7 @@ export default function RagnarokAnalyticsPage() {
 
             {availableEventOptions.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '11px' }}>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>En Sheets:</span>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>En BD:</span>
                 {availableEventOptions.map((ev) => (
                   <button
                     key={ev}

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       event_code:
-        description: "Código de evento para las pestañas (ej. MXTLQ)"
+        description: "Código de evento (ej. MXTLQ)"
         required: true
         default: "MXTLQ"
         type: string
@@ -42,14 +42,12 @@ jobs:
       - name: Run unit tests
         run: pytest -q tests/test_timestone.py
 
-      - name: Run Timestone simulation & upload to Google Sheets
+      - name: Run Timestone simulation & save to Neon Postgres
         env:
-          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          GOOGLE_CLIENT_EMAIL: ${{ secrets.GOOGLE_CLIENT_EMAIL }}
-          GOOGLE_PRIVATE_KEY: ${{ secrets.GOOGLE_PRIVATE_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          if [ -z "$GOOGLE_CLIENT_EMAIL" ] || [ -z "$GOOGLE_PRIVATE_KEY" ]; then
-            echo "::error::Faltan secretos GOOGLE_CLIENT_EMAIL o GOOGLE_PRIVATE_KEY en GitHub Actions."
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Falta el secreto DATABASE_URL en GitHub Actions."
             exit 1
           fi
           ARGS=(--event "${{ inputs.event_code }}" --season "${{ inputs.season }}")
@@ -57,4 +55,3 @@ jobs:
             ARGS+=(--ftcscout-code "${{ inputs.ftcscout_code }}")
           fi
           python timestone_ftc_2026_2027_v2.py "${ARGS[@]}"
-

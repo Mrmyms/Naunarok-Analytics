@@ -75,7 +75,7 @@ export async function POST(request: Request) {
         success: true,
         mode: 'local-python',
         eventCode,
-        message: `Simulación Timestone (${eventCode}) ejecutada y subida a Google Sheets.`,
+        message: `Simulación Timestone (${eventCode}) ejecutada y guardada en Neon Postgres.`,
         logTail: (stdout || stderr || '').slice(-400),
       });
     }
