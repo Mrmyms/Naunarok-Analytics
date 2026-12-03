@@ -69,17 +69,17 @@ export default function DuelComparisonBars({
 
               <div
                 style={{
-                  height: '7px',
+                  height: '8px',
                   width: '100%',
                   background: '#090A0F',
                   border: '1px solid #23283D',
-                  borderRadius: '2px',
+                  borderRadius: '999px',
                   overflow: 'hidden',
                   display: 'flex',
                 }}
               >
-                <div style={{ width: `${leftPct}%`, background: leftColor, height: '100%' }} />
-                <div style={{ width: `${100 - leftPct}%`, background: rightColor, height: '100%' }} />
+                <div style={{ width: `${leftPct}%`, background: leftColor, height: '100%', transition: 'width 220ms var(--ease-out)' }} />
+                <div style={{ width: `${100 - leftPct}%`, background: rightColor, height: '100%', transition: 'width 220ms var(--ease-out)' }} />
               </div>
             </div>
           );

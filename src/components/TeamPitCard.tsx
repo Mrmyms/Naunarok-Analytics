@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import type { TeamAnalytics } from '@/lib/types';
 
 function formatBytes(bytes: number): string {
@@ -51,7 +52,7 @@ export function PitComparePanel({
   return (
     <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
       <div className="panel-header" style={{ padding: '14px 16px', marginBottom: 0 }}>
-        <span className="panel-title">Comparativa Técnica de Pits</span>
+        <span className="panel-title">Pit Comparativa</span>
         <span className="tabular" style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)' }}>
           #{left.team} vs #{right.team}
         </span>
@@ -101,10 +102,10 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
       >
         <div>
           <div className="panel-title" style={{ color: 'var(--text-silver)' }}>
-            Ficha Técnica de Pits • #{team.team}
+            Pit · #{team.team}
           </div>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Sin ficha de Pit Scouting registrada.
+            Sin ficha de Pit.
           </div>
         </div>
       </div>
@@ -125,7 +126,7 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
         >
           <div>
             <span className="panel-title">
-              Ficha Técnica de Pits • #{team.team}
+              Pit · #{team.team}
               {pit.teamName ? ` — ${pit.teamName}` : ''}
             </span>
             <div className="tabular" style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
@@ -178,7 +179,7 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
                 color: 'var(--bey-cyan)',
               }}
             >
-              Galería del Robot (clic para ampliar)
+              Fotos
             </div>
             <div className="pit-photo-grid">
               {photos.map((photo, idx) => {
@@ -207,6 +208,7 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
                         src={src}
                         alt={`#${team.team} ${photo.caption || `Foto ${idx + 1}`}`}
                         loading="lazy"
+                        className="outline outline-1 -outline-offset-1 outline-white/10"
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
                       {photo.sizeBytes > 0 && (
@@ -434,7 +436,7 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
                   minHeight: '58px',
                 }}
               >
-                {pit.notes || 'Sin observaciones adicionales.'}
+                {pit.notes || '—'}
               </div>
             </div>
           </div>
@@ -442,13 +444,24 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
       </div>
 
       {/* Lightbox interactivo para fotos */}
+      <PitLightboxEffects
+        open={activePhoto !== null}
+        count={photos.length}
+        onClose={() => setLightboxIdx(null)}
+        onPrev={() => setLightboxIdx((prev) => (prev === null ? null : (prev - 1 + photos.length) % photos.length))}
+        onNext={() => setLightboxIdx((prev) => (prev === null ? null : (prev + 1) % photos.length))}
+      />
       {activePhoto && lightboxIdx !== null && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto del robot #${team.team}`}
           onClick={() => setLightboxIdx(null)}
           style={{
             position: 'fixed',
             inset: 0,
             background: 'rgba(9, 10, 15, 0.92)',
+            backdropFilter: 'blur(6px)',
             zIndex: 200,
             display: 'flex',
             flexDirection: 'column',
@@ -481,17 +494,19 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
                 <>
                   <button
                     type="button"
+                    aria-label="Foto anterior"
                     onClick={() => setLightboxIdx((lightboxIdx - 1 + photos.length) % photos.length)}
                     className="btn-ghost"
                   >
-                    ‹ Anterior
+                    <ChevronLeft className="h-3.5 w-3.5" /> Anterior
                   </button>
                   <button
                     type="button"
+                    aria-label="Foto siguiente"
                     onClick={() => setLightboxIdx((lightboxIdx + 1) % photos.length)}
                     className="btn-ghost"
                   >
-                    Siguiente ›
+                    Siguiente <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </>
               )}
@@ -504,10 +519,10 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
                 className="btn-ghost"
                 style={{ textDecoration: 'none', borderColor: 'var(--bey-cyan)', color: 'var(--bey-cyan)' }}
               >
-                Abrir original ↗
+                Abrir original <ExternalLink className="h-3.5 w-3.5" />
               </a>
-              <button type="button" onClick={() => setLightboxIdx(null)} className="btn-ghost">
-                ✕
+              <button type="button" aria-label="Cerrar foto" onClick={() => setLightboxIdx(null)} className="btn-ghost">
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
@@ -518,12 +533,12 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
             }`}
             alt={`#${team.team} ${activePhoto.caption}`}
             onClick={(e) => e.stopPropagation()}
+            className="outline outline-1 -outline-offset-1 outline-white/10"
             style={{
               maxWidth: '92vw',
               maxHeight: '78vh',
               objectFit: 'contain',
-              borderRadius: '6px',
-              border: '1px solid var(--border-steel-bright)',
+              borderRadius: '8px',
               background: '#090A0F',
             }}
           />
@@ -531,4 +546,30 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
       )}
     </>
   );
+}
+
+function PitLightboxEffects({
+  open,
+  count,
+  onClose,
+  onPrev,
+  onNext,
+}: {
+  open: boolean;
+  count: number;
+  onClose: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (count > 1 && e.key === 'ArrowLeft') onPrev();
+      else if (count > 1 && e.key === 'ArrowRight') onNext();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, count, onClose, onPrev, onNext]);
+  return null;
 }

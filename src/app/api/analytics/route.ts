@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
 import {
   fetchMatchScoutingFromDb,
+  fetchPicklistFromDb,
   fetchPitProfilesFromDb,
   fetchTimestoneFromDb,
   listAvailableEvents,
   resolveEventCode,
 } from '@/lib/db';
+import { fetchFtcScoutEventData } from '@/lib/ftcscout';
 import { computeBoprFromMatches, computeOprDprFromMatches } from '@/lib/opr';
 import { fetchToaEventData } from '@/lib/toa';
 import type {
   BiasTag,
   BoprMetrics,
+  ConsistencyMetrics,
   CrossCheckMetrics,
+  EventPercentiles,
   MatchRecord,
+  PicklistEntry,
   PitProfile,
+  ScheduleLuckMetrics,
   TeamAnalytics,
   TimestoneMatchSim,
   TimestonePayload,
@@ -114,11 +120,14 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const requestedEvent = searchParams.get('event')?.trim() || undefined;
+    const seasonParam = parseInt(searchParams.get('season') || '2026', 10);
+    const season = Number.isFinite(seasonParam) && seasonParam >= 2020 ? seasonParam : 2026;
+    const forceRefresh = searchParams.get('force') === '1';
 
     const availableEvents = await listAvailableEvents('FTC', 2026);
     const resolvedEvent = resolveEventCode(requestedEvent, availableEvents);
 
-    const [matches, rawTimestone, pitByTeam, toaData] = await Promise.all([
+    const [matches, rawTimestone, pitByTeam, toaData, ftcScoutData, picklistEntries] = await Promise.all([
       fetchMatchScoutingFromDb(resolvedEvent, 'FTC', 2026),
       fetchTimestoneFromDb(resolvedEvent, 'FTC', 2026).catch((err) => {
         console.warn('No se pudieron cargar tablas de Timestone en Neon:', err);
@@ -144,6 +153,22 @@ export async function GET(request: Request) {
           matches: [],
           updatedAt: null,
         };
+      }),
+      fetchFtcScoutEventData(resolvedEvent || 'MXTLQ', season, forceRefresh).catch((err) => {
+        console.warn('No se pudo cargar FTCScout:', err);
+        return {
+          available: false,
+          eventCode: resolvedEvent || 'MXTLQ',
+          eventName: null,
+          regionCode: null,
+          season,
+          teams: new Map(),
+          matches: [],
+        };
+      }),
+      fetchPicklistFromDb(resolvedEvent, 'FTC', 2026).catch((err) => {
+        console.warn('No se pudo cargar picklist_entries en Neon:', err);
+        return [] as PicklistEntry[];
       }),
     ]);
 
@@ -210,29 +235,61 @@ export async function GET(request: Request) {
         'toa'
       );
     } else {
-      const tsPlayedQuals = timestone.matches.filter(
-        (m) =>
-          m.jugado &&
-          m.nivel.toUpperCase() === 'QUALS' &&
-          m.red1 > 0 &&
-          m.red2 > 0 &&
-          m.blue1 > 0 &&
-          m.blue2 > 0 &&
-          m.redReal !== null &&
-          m.blueReal !== null
-      );
-      if (tsPlayedQuals.length > 0) {
+      const ftcScoutPlayedQuals = ftcScoutData.matches.filter((m) => {
+        if (!m.hasBeenPlayed) return false;
+        if (!m.tournamentLevel.toUpperCase().includes('QUAL')) return false;
+        const reds = m.teams.filter((tm) => tm.alliance === 'Red' && !tm.surrogate);
+        const blues = m.teams.filter((tm) => tm.alliance === 'Blue' && !tm.surrogate);
+        const rNp = m.scores?.red?.totalPointsNp ?? m.scores?.red?.totalPoints;
+        const bNp = m.scores?.blue?.totalPointsNp ?? m.scores?.blue?.totalPoints;
+        return reds.length >= 2 && blues.length >= 2 && rNp !== null && rNp !== undefined && bNp !== null && bNp !== undefined;
+      });
+
+      if (ftcScoutPlayedQuals.length > 0) {
         boprResult = computeBoprFromMatches(
-          tsPlayedQuals.map((m) => ({
-            red1: m.red1,
-            red2: m.red2,
-            blue1: m.blue1,
-            blue2: m.blue2,
-            redNpScore: Number(m.redReal),
-            blueNpScore: Number(m.blueReal),
-          })),
-          'timestone'
+          ftcScoutPlayedQuals.map((m) => {
+            const reds = m.teams.filter((tm) => tm.alliance === 'Red' && !tm.surrogate);
+            const blues = m.teams.filter((tm) => tm.alliance === 'Blue' && !tm.surrogate);
+            return {
+              red1: reds[0].teamNumber,
+              red2: reds[1].teamNumber,
+              blue1: blues[0].teamNumber,
+              blue2: blues[1].teamNumber,
+              redNpScore: Number(m.scores?.red?.totalPointsNp ?? m.scores?.red?.totalPoints ?? 0),
+              blueNpScore: Number(m.scores?.blue?.totalPointsNp ?? m.scores?.blue?.totalPoints ?? 0),
+              redAuto: m.scores?.red?.autoPoints ?? null,
+              blueAuto: m.scores?.blue?.autoPoints ?? null,
+              redTele: m.scores?.red?.dcPoints ?? null,
+              blueTele: m.scores?.blue?.dcPoints ?? null,
+            };
+          }),
+          'ftcscout'
         );
+      } else {
+        const tsPlayedQuals = timestone.matches.filter(
+          (m) =>
+            m.jugado &&
+            m.nivel.toUpperCase() === 'QUALS' &&
+            m.red1 > 0 &&
+            m.red2 > 0 &&
+            m.blue1 > 0 &&
+            m.blue2 > 0 &&
+            m.redReal !== null &&
+            m.blueReal !== null
+        );
+        if (tsPlayedQuals.length > 0) {
+          boprResult = computeBoprFromMatches(
+            tsPlayedQuals.map((m) => ({
+              red1: m.red1,
+              red2: m.red2,
+              blue1: m.blue1,
+              blue2: m.blue2,
+              redNpScore: Number(m.redReal),
+              blueNpScore: Number(m.blueReal),
+            })),
+            'timestone'
+          );
+        }
       }
     }
 
@@ -466,6 +523,46 @@ export async function GET(request: Request) {
         pit: pitByTeam.get(teamNum),
         bopr: boprResult.map.get(teamNum),
         toa: toaData.rankings.get(teamNum),
+        ftcScout: ftcScoutData.teams.get(teamNum),
+        displayName:
+          pitByTeam.get(teamNum)?.teamName ||
+          ftcScoutData.teams.get(teamNum)?.teamName ||
+          toaData.rankings.get(teamNum)?.teamName ||
+          timestoneTeamMap.get(teamNum)?.name ||
+          '',
+        consistency: (() => {
+          if (nets.length >= 2) {
+            const mean = nets.reduce((s, v) => s + v, 0) / nets.length;
+            const variance = nets.reduce((s, v) => s + (v - mean) ** 2, 0) / nets.length;
+            const stdDev = Math.round(Math.sqrt(variance) * 10) / 10;
+            const cv = mean > 1 ? Math.round((stdDev / Math.abs(mean)) * 100) : 0;
+            const label: ConsistencyMetrics['label'] =
+              cv <= 20 ? 'Muy Estable' : cv <= 38 ? 'Consistente' : 'Volátil';
+            return {
+              stdDev,
+              floor: Math.min(...nets),
+              ceiling: Math.max(...nets),
+              cv,
+              label,
+            };
+          }
+          const fs = ftcScoutData.teams.get(teamNum);
+          if (fs && fs.devNp !== null && fs.minNp !== null && fs.maxNp !== null) {
+            const mean = fs.avgNp ?? fs.npOpr ?? 0;
+            const stdDev = Math.round(fs.devNp * 10) / 10;
+            const cv = mean > 1 ? Math.round((stdDev / Math.abs(mean)) * 100) : 0;
+            const label: ConsistencyMetrics['label'] =
+              cv <= 20 ? 'Muy Estable' : cv <= 38 ? 'Consistente' : 'Volátil';
+            return {
+              stdDev,
+              floor: Math.round(fs.minNp * 10) / 10,
+              ceiling: Math.round(fs.maxNp * 10) / 10,
+              cv,
+              label,
+            };
+          }
+          return undefined;
+        })(),
         crossCheck: (() => {
           const b = boprResult.map.get(teamNum);
           const toaOfficial = toaData.rankings.get(teamNum);
@@ -526,10 +623,22 @@ export async function GET(request: Request) {
       }
     }
 
+    for (const [teamNum] of ftcScoutData.teams.entries()) {
+      if (!seenTeams.has(teamNum)) {
+        seenTeams.add(teamNum);
+        teams.push(buildTeamAnalytics(teamNum, teams.length + 1));
+      }
+    }
+
+    const effectiveStrength = (t: TeamAnalytics) =>
+      t.matchesPlayed > 0
+        ? t.epaNetAvg
+        : (t.bopr?.bopr ?? t.ftcScout?.npOpr ?? t.toa?.toaNpOpr ?? t.timestone?.epa ?? 0);
+
     teams.sort((a, b) => {
       if (a.matchesPlayed > 0 && b.matchesPlayed === 0) return -1;
       if (a.matchesPlayed === 0 && b.matchesPlayed > 0) return 1;
-      const diff = b.epaNetAvg - a.epaNetAvg;
+      const diff = effectiveStrength(b) - effectiveStrength(a);
       if (Math.abs(diff) > 0.01) return diff;
       const bDiff = (b.bopr?.bopr ?? -999) - (a.bopr?.bopr ?? -999);
       if (Math.abs(bDiff) > 0.01) return bDiff;
@@ -538,6 +647,120 @@ export async function GET(request: Request) {
     teams.forEach((t, idx) => {
       t.rank = idx + 1;
     });
+
+    // Compute Schedule Luck / Strength of Schedule (SOS) across qual matches
+    const strengthMap = new Map<number, number>(
+      teams.map((t) => [t.team, t.bopr?.bopr ?? t.ftcScout?.npOpr ?? t.timestone?.epa ?? t.epaNetAvg])
+    );
+
+    const qualAlliances: Array<{ red: number[]; blue: number[] }> = [];
+    const ftcScoutQuals = ftcScoutData.matches.filter((m) =>
+      m.tournamentLevel.toUpperCase().includes('QUAL')
+    );
+    if (ftcScoutQuals.length > 0) {
+      for (const m of ftcScoutQuals) {
+        const red = m.teams.filter((tm) => tm.alliance === 'Red').map((tm) => tm.teamNumber);
+        const blue = m.teams.filter((tm) => tm.alliance === 'Blue').map((tm) => tm.teamNumber);
+        if (red.length >= 2 && blue.length >= 2) qualAlliances.push({ red, blue });
+      }
+    } else if (timestone.matches.length > 0) {
+      for (const m of timestone.matches) {
+        if (m.nivel.toUpperCase() === 'QUALS' && m.red1 > 0 && m.red2 > 0 && m.blue1 > 0 && m.blue2 > 0) {
+          qualAlliances.push({ red: [m.red1, m.red2], blue: [m.blue1, m.blue2] });
+        }
+      }
+    } else if (toaQuals.length > 0) {
+      for (const m of toaQuals) {
+        if (m.red1 > 0 && m.red2 > 0 && m.blue1 > 0 && m.blue2 > 0) {
+          qualAlliances.push({ red: [m.red1, m.red2], blue: [m.blue1, m.blue2] });
+        }
+      }
+    }
+
+    if (qualAlliances.length > 0) {
+      const oppBucket = new Map<number, number[]>();
+      const allyBucket = new Map<number, number[]>();
+      const pushVal = (map: Map<number, number[]>, k: number, val: number) => {
+        const arr = map.get(k) || [];
+        arr.push(val);
+        map.set(k, arr);
+      };
+      for (const qa of qualAlliances) {
+        const redAvg = qa.red.reduce((s, id) => s + (strengthMap.get(id) ?? 0), 0) / qa.red.length;
+        const blueAvg = qa.blue.reduce((s, id) => s + (strengthMap.get(id) ?? 0), 0) / qa.blue.length;
+        for (const tid of qa.red) {
+          const partners = qa.red.filter((x) => x !== tid);
+          if (partners.length > 0) {
+            pushVal(allyBucket, tid, partners.reduce((s, x) => s + (strengthMap.get(x) ?? 0), 0) / partners.length);
+          }
+          pushVal(oppBucket, tid, blueAvg);
+        }
+        for (const tid of qa.blue) {
+          const partners = qa.blue.filter((x) => x !== tid);
+          if (partners.length > 0) {
+            pushVal(allyBucket, tid, partners.reduce((s, x) => s + (strengthMap.get(x) ?? 0), 0) / partners.length);
+          }
+          pushVal(oppBucket, tid, redAvg);
+        }
+      }
+
+      for (const t of teams) {
+        const opps = oppBucket.get(t.team);
+        const allies = allyBucket.get(t.team);
+        if (opps && opps.length > 0) {
+          const oppAvg = round1(opps.reduce((s, v) => s + v, 0) / opps.length);
+          const allyAvg = allies && allies.length > 0 ? round1(allies.reduce((s, v) => s + v, 0) / allies.length) : oppAvg;
+          const luckDelta = round1(allyAvg - oppAvg);
+          const label: ScheduleLuckMetrics['label'] =
+            luckDelta >= 6 ? 'Fácil' : luckDelta <= -6 ? 'Duro' : 'Neutral';
+          t.scheduleLuck = { sos: oppAvg, oppAvg, allyAvg, luckDelta, label };
+        }
+      }
+    }
+
+    // Compute event percentiles (0-100) for FTSee-style pills
+    const calcPercentile = (val: number, sortedAsc: number[]): number => {
+      if (sortedAsc.length <= 1) return 100;
+      let below = 0;
+      for (const x of sortedAsc) {
+        if (x < val) below += 1;
+      }
+      return Math.round((below / (sortedAsc.length - 1)) * 100);
+    };
+
+    const epaArr = teams.map((t) => effectiveStrength(t)).sort((a, b) => a - b);
+    const oprArr = teams
+      .map((t) => t.bopr?.bopr ?? t.ftcScout?.npOpr ?? t.toa?.toaNpOpr ?? t.timestone?.opr ?? 0)
+      .sort((a, b) => a - b);
+    const autoArr = teams
+      .map((t) => (t.matchesPlayed > 0 ? t.autoAvg : t.bopr?.autoBopr ?? t.ftcScout?.autoOpr ?? t.timestone?.autoEst ?? 0))
+      .sort((a, b) => a - b);
+    const teleArr = teams
+      .map((t) => (t.matchesPlayed > 0 ? t.teleAvg : t.bopr?.teleBopr ?? t.ftcScout?.teleOpr ?? t.timestone?.teleEst ?? 0))
+      .sort((a, b) => a - b);
+    const relArr = teams
+      .map((t) => (t.matchesPlayed > 0 ? t.reliabilityPct : t.timestone?.reliabilityPct ?? 0))
+      .sort((a, b) => a - b);
+
+    for (const t of teams) {
+      const pcts: EventPercentiles = {
+        epa: calcPercentile(effectiveStrength(t), epaArr),
+        npOpr: calcPercentile(t.bopr?.bopr ?? t.ftcScout?.npOpr ?? t.toa?.toaNpOpr ?? t.timestone?.opr ?? 0, oprArr),
+        auto: calcPercentile(
+          t.matchesPlayed > 0 ? t.autoAvg : t.bopr?.autoBopr ?? t.ftcScout?.autoOpr ?? t.timestone?.autoEst ?? 0,
+          autoArr
+        ),
+        tele: calcPercentile(
+          t.matchesPlayed > 0 ? t.teleAvg : t.bopr?.teleBopr ?? t.ftcScout?.teleOpr ?? t.timestone?.teleEst ?? 0,
+          teleArr
+        ),
+        reliability: calcPercentile(
+          t.matchesPlayed > 0 ? t.reliabilityPct : t.timestone?.reliabilityPct ?? 0,
+          relArr
+        ),
+      };
+      t.percentiles = pcts;
+    }
 
     const toaSummary: ToaPayloadSummary = {
       available: toaData.available,
@@ -563,6 +786,16 @@ export async function GET(request: Request) {
       matches,
       timestone,
       toa: toaSummary,
+      ftcScout: {
+        available: ftcScoutData.available,
+        eventName: ftcScoutData.eventName,
+        regionCode: ftcScoutData.regionCode,
+        season: ftcScoutData.season,
+        teamsCount: ftcScoutData.teams.size,
+        matchesCount: ftcScoutData.matches.length,
+      },
+      scheduleMatches: ftcScoutData.matches,
+      picklist: picklistEntries,
     });
   } catch (error: any) {
     console.error('Error en /api/analytics:', error);

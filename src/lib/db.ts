@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import type {
   MatchRecord,
+  PicklistEntry,
   PitPhotoMeta,
   PitProfile,
   TimestoneMatchSim,
@@ -218,6 +219,22 @@ export async function ensureAnalyticsSchema(): Promise<void> {
         prob_top4_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (program, season, event_code, team_number)
+      )
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS picklist_entries (
+        id BIGSERIAL PRIMARY KEY,
+        program TEXT NOT NULL DEFAULT 'FTC',
+        season INTEGER NOT NULL DEFAULT 2026,
+        event_code TEXT NOT NULL,
+        team_number INTEGER NOT NULL,
+        tag TEXT NOT NULL DEFAULT 'none',
+        rank_order INTEGER NOT NULL DEFAULT 9999,
+        notes TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL DEFAULT 'Equipo',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (program, season, event_code, team_number)
       )
     `;
 
@@ -669,4 +686,222 @@ export async function fetchPitPhotoByIdFromDb(photoId: string): Promise<{
     mimeType: String(row.mime_type || 'image/jpeg'),
     fileName: String(row.file_name || 'photo.jpg'),
   };
+}
+
+const VALID_PICK_TAGS = new Set(['none', 'top', 'pick', 'avoid', 'drafted']);
+
+function normalizePickTag(raw: unknown): PicklistEntry['tag'] {
+  const s = String(raw ?? 'none').trim().toLowerCase();
+  return VALID_PICK_TAGS.has(s) ? (s as PicklistEntry['tag']) : 'none';
+}
+
+export async function fetchPicklistFromDb(
+  eventCode: string,
+  program: ProgramType = 'FTC',
+  season = 2026
+): Promise<PicklistEntry[]> {
+  const normEvent = normalizeEventCode(eventCode);
+  if (!normEvent) return [];
+
+  await ensureAnalyticsSchema();
+  const sql = getSql();
+
+  const rows = await sql`
+    SELECT
+      event_code,
+      team_number,
+      tag,
+      rank_order,
+      notes,
+      updated_by,
+      updated_at
+    FROM picklist_entries
+    WHERE program = ${program}
+      AND season = ${season}
+      AND event_code = ${normEvent}
+    ORDER BY rank_order ASC, updated_at ASC
+  `;
+
+  return (rows as Record<string, any>[]).map((r) => ({
+    eventCode: String(r.event_code),
+    teamNumber: toNum(r.team_number, 0),
+    tag: normalizePickTag(r.tag),
+    rankOrder: toNum(r.rank_order, 9999),
+    notes: String(r.notes ?? ''),
+    updatedBy: String(r.updated_by || 'Equipo'),
+    updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+  }));
+}
+
+export async function upsertPicklistEntry(params: {
+  eventCode: string;
+  teamNumber: number;
+  tag?: PicklistEntry['tag'];
+  rankOrder?: number;
+  notes?: string;
+  updatedBy?: string;
+  program?: ProgramType;
+  season?: number;
+}): Promise<PicklistEntry | null> {
+  const normEvent = normalizeEventCode(params.eventCode);
+  const teamNum = Math.round(Number(params.teamNumber));
+  if (!normEvent || !Number.isFinite(teamNum) || teamNum <= 0) return null;
+
+  const program = params.program ?? 'FTC';
+  const season = params.season ?? 2026;
+  const updatedBy = (params.updatedBy ?? '').trim().slice(0, 60) || 'Equipo';
+
+  await ensureAnalyticsSchema();
+  const sql = getSql();
+
+  const existingRows = await sql`
+    SELECT tag, rank_order, notes
+    FROM picklist_entries
+    WHERE program = ${program}
+      AND season = ${season}
+      AND event_code = ${normEvent}
+      AND team_number = ${teamNum}
+    LIMIT 1
+  `;
+
+  const prev = existingRows[0] as Record<string, any> | undefined;
+  const nextTag = params.tag !== undefined ? normalizePickTag(params.tag) : normalizePickTag(prev?.tag ?? 'none');
+  const nextOrder =
+    params.rankOrder !== undefined && Number.isFinite(params.rankOrder)
+      ? Math.round(params.rankOrder)
+      : prev
+        ? toNum(prev.rank_order, 9999)
+        : 9999;
+  const nextNotes = params.notes !== undefined ? String(params.notes).slice(0, 1200) : String(prev?.notes ?? '');
+
+  const saved = await sql`
+    INSERT INTO picklist_entries (
+      program, season, event_code, team_number, tag, rank_order, notes, updated_by, updated_at
+    )
+    VALUES (
+      ${program}, ${season}, ${normEvent}, ${teamNum}, ${nextTag}, ${nextOrder}, ${nextNotes}, ${updatedBy}, NOW()
+    )
+    ON CONFLICT (program, season, event_code, team_number)
+    DO UPDATE SET
+      tag = EXCLUDED.tag,
+      rank_order = EXCLUDED.rank_order,
+      notes = EXCLUDED.notes,
+      updated_by = EXCLUDED.updated_by,
+      updated_at = NOW()
+    RETURNING event_code, team_number, tag, rank_order, notes, updated_by, updated_at
+  `;
+
+  const row = saved[0] as Record<string, any>;
+  return {
+    eventCode: String(row.event_code),
+    teamNumber: toNum(row.team_number, teamNum),
+    tag: normalizePickTag(row.tag),
+    rankOrder: toNum(row.rank_order, nextOrder),
+    notes: String(row.notes ?? ''),
+    updatedBy: String(row.updated_by || updatedBy),
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+export async function reorderPicklistInDb(params: {
+  eventCode: string;
+  orderedTeams: number[];
+  updatedBy?: string;
+  program?: ProgramType;
+  season?: number;
+}): Promise<void> {
+  const normEvent = normalizeEventCode(params.eventCode);
+  if (!normEvent) return;
+
+  const program = params.program ?? 'FTC';
+  const season = params.season ?? 2026;
+  const updatedBy = (params.updatedBy ?? '').trim().slice(0, 60) || 'Equipo';
+
+  await ensureAnalyticsSchema();
+  const sql = getSql();
+
+  const cleanTeams = Array.from(
+    new Set(params.orderedTeams.map((t) => Math.round(Number(t))).filter((t) => Number.isFinite(t) && t > 0))
+  );
+
+  for (let i = 0; i < cleanTeams.length; i++) {
+    const t = cleanTeams[i];
+    const order = i + 1;
+    await sql`
+      INSERT INTO picklist_entries (
+        program, season, event_code, team_number, tag, rank_order, notes, updated_by, updated_at
+      )
+      VALUES (
+        ${program}, ${season}, ${normEvent}, ${t}, 'pick', ${order}, '', ${updatedBy}, NOW()
+      )
+      ON CONFLICT (program, season, event_code, team_number)
+      DO UPDATE SET
+        rank_order = EXCLUDED.rank_order,
+        updated_by = EXCLUDED.updated_by,
+        updated_at = NOW()
+    `;
+  }
+}
+
+export async function seedPicklistInDb(params: {
+  eventCode: string;
+  entries: Array<{ teamNumber: number; tag: PicklistEntry['tag']; rankOrder: number }>;
+  updatedBy?: string;
+  program?: ProgramType;
+  season?: number;
+}): Promise<void> {
+  const normEvent = normalizeEventCode(params.eventCode);
+  if (!normEvent || params.entries.length === 0) return;
+
+  const program = params.program ?? 'FTC';
+  const season = params.season ?? 2026;
+  const updatedBy = (params.updatedBy ?? '').trim().slice(0, 60) || 'Equipo';
+
+  await ensureAnalyticsSchema();
+  const sql = getSql();
+
+  for (const entry of params.entries) {
+    const t = Math.round(Number(entry.teamNumber));
+    if (!Number.isFinite(t) || t <= 0) continue;
+    const tag = normalizePickTag(entry.tag);
+    const order = Math.round(Number(entry.rankOrder) || 9999);
+    await sql`
+      INSERT INTO picklist_entries (
+        program, season, event_code, team_number, tag, rank_order, notes, updated_by, updated_at
+      )
+      VALUES (
+        ${program}, ${season}, ${normEvent}, ${t}, ${tag}, ${order}, '', ${updatedBy}, NOW()
+      )
+      ON CONFLICT (program, season, event_code, team_number)
+      DO UPDATE SET
+        tag = EXCLUDED.tag,
+        rank_order = EXCLUDED.rank_order,
+        updated_by = EXCLUDED.updated_by,
+        updated_at = NOW()
+    `;
+  }
+}
+
+export async function resetPicklistDraftedInDb(
+  eventCode: string,
+  updatedBy = 'Equipo',
+  program: ProgramType = 'FTC',
+  season = 2026
+): Promise<void> {
+  const normEvent = normalizeEventCode(eventCode);
+  if (!normEvent) return;
+
+  await ensureAnalyticsSchema();
+  const sql = getSql();
+
+  await sql`
+    UPDATE picklist_entries
+    SET tag = 'pick',
+        updated_by = ${updatedBy.trim().slice(0, 60) || 'Equipo'},
+        updated_at = NOW()
+    WHERE program = ${program}
+      AND season = ${season}
+      AND event_code = ${normEvent}
+      AND tag = 'drafted'
+  `;
 }

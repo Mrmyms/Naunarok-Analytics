@@ -193,6 +193,11 @@ export interface TeamAnalytics {
   bopr?: BoprMetrics;
   toa?: ToaTeamOfficial;
   crossCheck?: CrossCheckMetrics;
+  ftcScout?: FtcScoutTeamStats;
+  consistency?: ConsistencyMetrics;
+  scheduleLuck?: ScheduleLuckMetrics;
+  percentiles?: EventPercentiles;
+  displayName?: string;
 }
 
 export interface BoprMetrics {
@@ -206,7 +211,72 @@ export interface BoprMetrics {
   bRankCombAvg: number;
   matchesUsed: number;
   lambdaUsed: number;
-  source: 'toa' | 'timestone';
+  source: 'toa' | 'ftcscout' | 'timestone';
+}
+
+export interface FtcScoutTeamStats {
+  teamName: string;
+  rank: number | null;
+  rp: number | null;
+  tb1: number | null;
+  wins: number;
+  losses: number;
+  ties: number;
+  dqs: number;
+  qualMatchesPlayed: number;
+  npOpr: number | null;
+  totalOpr: number | null;
+  autoOpr: number | null;
+  teleOpr: number | null;
+  avgNp: number | null;
+  minNp: number | null;
+  maxNp: number | null;
+  devNp: number | null;
+  quickStats?: {
+    totVal: number | null;
+    totRank: number | null;
+    autoVal: number | null;
+    autoRank: number | null;
+    dcVal: number | null;
+    dcRank: number | null;
+    egVal: number | null;
+    egRank: number | null;
+    count: number | null;
+  };
+}
+
+export interface ConsistencyMetrics {
+  stdDev: number;
+  floor: number;
+  ceiling: number;
+  cv: number;
+  label: 'Muy Estable' | 'Consistente' | 'Volátil';
+}
+
+export interface ScheduleLuckMetrics {
+  sos: number;
+  oppAvg: number;
+  allyAvg: number;
+  luckDelta: number;
+  label: 'Fácil' | 'Neutral' | 'Duro';
+}
+
+export interface EventPercentiles {
+  epa: number;
+  npOpr: number;
+  auto: number;
+  tele: number;
+  reliability: number;
+}
+
+export interface PicklistEntry {
+  eventCode: string;
+  teamNumber: number;
+  tag: 'none' | 'top' | 'pick' | 'avoid' | 'drafted';
+  rankOrder: number;
+  notes: string;
+  updatedBy: string;
+  updatedAt: string;
 }
 
 export interface ToaTeamOfficial {
@@ -277,6 +347,16 @@ export interface AnalyticsPayload {
   matches: MatchRecord[];
   timestone?: TimestonePayload;
   toa?: ToaPayloadSummary;
+  ftcScout?: {
+    available: boolean;
+    eventName: string | null;
+    regionCode: string | null;
+    season: number;
+    teamsCount: number;
+    matchesCount: number;
+  };
+  scheduleMatches?: ScheduleMatch[];
+  picklist?: PicklistEntry[];
   error?: string;
 }
 
@@ -285,6 +365,26 @@ export interface ScheduleTeam {
   alliance: 'Red' | 'Blue';
   station: 'One' | 'Two' | 'Three' | string;
   surrogate?: boolean;
+}
+
+export interface ScheduleAllianceScores {
+  totalPoints?: number | null;
+  totalPointsNp?: number | null;
+  autoPoints?: number | null;
+  dcPoints?: number | null;
+  autoLeavePoints?: number | null;
+  autoParkPoints?: number | null;
+  autoHivePoints?: number | null;
+  dcHivePoints?: number | null;
+  dcFlowerPoints?: number | null;
+  dcGardenPoints?: number | null;
+  dcParkPoints?: number | null;
+  tips?: number | null;
+  swarmRp?: boolean | null;
+  pollinator1Rp?: boolean | null;
+  pollinator2Rp?: boolean | null;
+  penaltyPointsCommitted?: number | null;
+  penaltyPointsByOpp?: number | null;
 }
 
 export interface ScheduleMatch {
@@ -298,8 +398,8 @@ export interface ScheduleMatch {
   description?: string | null;
   teams: ScheduleTeam[];
   scores?: {
-    red?: { totalPoints?: number | null; totalPointsNp?: number | null } | null;
-    blue?: { totalPoints?: number | null; totalPointsNp?: number | null } | null;
+    red?: ScheduleAllianceScores | null;
+    blue?: ScheduleAllianceScores | null;
   } | null;
 }
 

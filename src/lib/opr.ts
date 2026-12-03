@@ -210,7 +210,7 @@ function solveCenteredRidge(
 
 export function computeBoprFromMatches(
   matches: BoprMatchInput[],
-  source: 'toa' | 'timestone'
+  source: 'toa' | 'ftcscout' | 'timestone'
 ): { map: Map<number, BoprMetrics>; lambdaUsed: number } {
   const validMatches = matches.filter(
     (m) =>

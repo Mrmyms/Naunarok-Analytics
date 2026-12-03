@@ -175,7 +175,7 @@ export default function AllianceMatchFinder({
   if (!captain) {
     return (
       <div className="panel" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-        No hay equipos cargados todavía para calcular compatibilidad de alianzas.
+        Sin equipos cargados.
       </div>
     );
   }
@@ -212,134 +212,96 @@ export default function AllianceMatchFinder({
   const visibleList = recommendations.slice(0, visibleLimit);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* ================= SECCIÓN A: COMMAND DECK HERO BANNER ================= */}
-      <section className="match-hero-banner" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '14px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* ================= SECCIÓN A: BARRA DE CONTROL COMPACTA ================= */}
+      <section className="match-hero-banner" style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '0.9rem 1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          {/* Selector de Capitán + Telemetría en línea */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1, minWidth: '260px' }}>
+            {captainPhoto && (
+              <img
+                src={`/api/pit/photo?id=${encodeURIComponent(captainPhoto.photoId)}${
+                  captainPhoto.eventCode ? `&event=${encodeURIComponent(captainPhoto.eventCode)}` : ''
+                }`}
+                alt={`#${captain.team}`}
+                width={34}
+                height={34}
                 style={{
-                  background: 'rgba(168, 85, 247, 0.2)',
-                  border: '1px solid rgba(168, 85, 247, 0.55)',
-                  color: '#E9D5FF',
+                  width: '34px',
+                  height: '34px',
                   borderRadius: '4px',
-                  padding: '2px 8px',
-                  fontSize: '10px',
-                  fontWeight: 900,
-                  letterSpacing: '0.7px',
+                  objectFit: 'cover',
+                  border: '1px solid var(--border-steel-bright)',
+                  flexShrink: 0,
                 }}
-              >
-                ✦ ENGINE DE COMPATIBILIDAD BIOBUZZ
-              </span>
-              {rivalProjectedNet !== null && (
-                <span
-                  className="tabular"
-                  style={{
-                    background: 'rgba(56, 189, 248, 0.12)',
-                    border: '1px solid rgba(56, 189, 248, 0.35)',
-                    color: 'var(--bey-cyan)',
-                    borderRadius: '4px',
-                    padding: '2px 8px',
-                    fontSize: '10px',
-                    fontWeight: 800,
-                  }}
-                >
-                  Comparando vs Rival ({rivalProjectedNet.toFixed(1)} pts)
-                </span>
-              )}
-            </div>
-
-            <h1 style={{ fontSize: '22px', fontWeight: 900, letterSpacing: '0.4px', color: '#FFFFFF', margin: 0 }}>
-              MATCH PERFECTO
-            </h1>
+              />
+            )}
+            <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              Capitán
+            </span>
+            <button type="button" onClick={() => stepCaptain(-1)} className="btn-ghost" aria-label="Capitán anterior">
+              ‹
+            </button>
+            <select
+              aria-label="Seleccionar equipo capitán"
+              value={captain.team}
+              onChange={(e) => onChangeCaptain(Number(e.target.value))}
+              className="select-rag tabular"
+              style={{ flex: 1, minWidth: '180px', maxWidth: '340px' }}
+            >
+              {allTeams.map((t) => {
+                const name = t.pit?.teamName || t.timestone?.name;
+                return (
+                  <option key={t.team} value={t.team}>
+                    #{t.team}{name ? ` • ${name}` : ''} (#{t.rank} · {t.epaNetAvg.toFixed(1)})
+                  </option>
+                );
+              })}
+            </select>
+            <button type="button" onClick={() => stepCaptain(1)} className="btn-ghost" aria-label="Capitán siguiente">
+              ›
+            </button>
+            <span
+              style={{
+                background: captainRole.bg,
+                color: captainRole.color,
+                border: `1px solid ${captainRole.color}44`,
+                borderRadius: '3px',
+                padding: '2px 6px',
+                fontSize: '9.5px',
+                fontWeight: 800,
+              }}
+            >
+              {captainRole.role}
+            </span>
           </div>
 
-          {/* Selector de Capitán + Telemetría en vivo */}
-          <div
-            style={{
-              background: 'rgba(14, 16, 24, 0.85)',
-              border: '1px solid var(--border-steel-bright)',
-              borderRadius: '6px',
-              padding: '10px 12px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              minWidth: '300px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Capitán Base
-              </span>
+          <div className="tabular" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700 }}>
+            {captainName && <span style={{ color: 'var(--text-white)' }}>{captainName}</span>}
+            {rivalProjectedNet !== null && (
               <span
                 style={{
-                  background: captainRole.bg,
-                  color: captainRole.color,
-                  border: `1px solid ${captainRole.color}44`,
-                  borderRadius: '3px',
-                  padding: '1px 6px',
-                  fontSize: '9.5px',
+                  background: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  color: 'var(--bey-cyan)',
+                  borderRadius: '4px',
+                  padding: '2px 7px',
+                  fontSize: '10px',
                   fontWeight: 800,
                 }}
               >
-                {captainRole.role}
+                vs Rival {rivalProjectedNet.toFixed(1)}
               </span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {captainPhoto && (
-                <img
-                  src={`/api/pit/photo?id=${encodeURIComponent(captainPhoto.photoId)}${
-                    captainPhoto.eventCode ? `&event=${encodeURIComponent(captainPhoto.eventCode)}` : ''
-                  }`}
-                  alt={`#${captain.team}`}
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '4px',
-                    objectFit: 'cover',
-                    border: '1px solid var(--border-steel-bright)',
-                    flexShrink: 0,
-                  }}
-                />
-              )}
-              <button type="button" onClick={() => stepCaptain(-1)} className="btn-ghost" aria-label="Capitán anterior">
-                ‹
-              </button>
-              <select
-                value={captain.team}
-                onChange={(e) => onChangeCaptain(Number(e.target.value))}
-                className="select-rag tabular"
-                style={{ flex: 1, minWidth: 0 }}
-              >
-                {allTeams.map((t) => {
-                  const name = t.pit?.teamName || t.timestone?.name;
-                  return (
-                    <option key={t.team} value={t.team}>
-                      #{t.team}{name ? ` • ${name}` : ''} (Rank #{t.rank} · EPA {t.epaNetAvg.toFixed(1)})
-                    </option>
-                  );
-                })}
-              </select>
-              <button type="button" onClick={() => stepCaptain(1)} className="btn-ghost" aria-label="Capitán siguiente">
-                ›
-              </button>
-            </div>
-
-            <div className="tabular" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 700 }}>
-              {captainName && <span style={{ color: 'var(--text-white)' }}>{captainName}</span>}
-              <span>EPA <strong style={{ color: 'var(--bey-purple)' }}>{captain.epaNetAvg.toFixed(1)}</strong></span>
-              {captain.timestone?.opr != null && (
-                <span>OPR <strong style={{ color: 'var(--bey-cyan)' }}>{captain.timestone.opr.toFixed(1)}</strong></span>
-              )}
-              {captain.timestone?.dpr != null && (
-                <span>DPR <strong style={{ color: 'var(--accent-emerald)' }}>{captain.timestone.dpr.toFixed(1)}</strong></span>
-              )}
-              <span>Auto <strong style={{ color: 'var(--accent-amber)' }}>{captain.topStartPos}</strong></span>
-              <span>Swarm <strong style={{ color: 'var(--text-silver)' }}>{captain.swarmPtsAvg.toFixed(1)}</strong></span>
-              <span>Op <strong style={{ color: captain.reliabilityPct >= 90 ? 'var(--accent-emerald)' : 'var(--text-silver)' }}>{captain.reliabilityPct.toFixed(0)}%</strong></span>
-            </div>
+            )}
+            <span>EPA <strong style={{ color: 'var(--bey-purple)' }}>{captain.epaNetAvg.toFixed(1)}</strong></span>
+            {captain.timestone?.opr != null && (
+              <span>OPR <strong style={{ color: 'var(--bey-cyan)' }}>{captain.timestone.opr.toFixed(1)}</strong></span>
+            )}
+            {captain.timestone?.dpr != null && (
+              <span>DPR <strong style={{ color: 'var(--accent-emerald)' }}>{captain.timestone.dpr.toFixed(1)}</strong></span>
+            )}
+            <span>Auto <strong style={{ color: 'var(--accent-amber)' }}>{captain.topStartPos}</strong></span>
+            <span>Op <strong style={{ color: captain.reliabilityPct >= 90 ? 'var(--accent-emerald)' : 'var(--text-silver)' }}>{captain.reliabilityPct.toFixed(0)}%</strong></span>
           </div>
         </div>
 
@@ -350,8 +312,8 @@ export default function AllianceMatchFinder({
             justifyContent: 'space-between',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: '10px',
-            paddingTop: '10px',
+            gap: '8px',
+            paddingTop: '8px',
             borderTop: '1px solid rgba(52, 59, 89, 0.65)',
           }}
         >
@@ -376,23 +338,23 @@ export default function AllianceMatchFinder({
 
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" onClick={() => setExcludeDrafted((v) => !v)} className={`btn-ghost ${excludeDrafted ? 'active' : ''}`}>
-              Ocultar Drafted
+              Sin Drafted
             </button>
             <button type="button" onClick={() => setExcludeAvoid((v) => !v)} className={`btn-ghost ${excludeAvoid ? 'active' : ''}`}>
-              Ocultar Evitar
+              Sin Evitar
             </button>
             <button type="button" onClick={() => setExcludeRivals((v) => !v)} className={`btn-ghost ${excludeRivals ? 'active' : ''}`}>
-              Excluir Rivales
+              Sin Rivales
             </button>
             <button type="button" onClick={() => setOnlyWithPit((v) => !v)} className={`btn-ghost ${onlyWithPit ? 'active' : ''}`}>
-              Solo con Pit
+              Con Pit
             </button>
             {topMatch && (
               <button
                 type="button"
                 onClick={() => onSimulateAlliance(topMatch.team.team)}
                 className="btn-rag tabular"
-                title={`Asignar a #${topMatch.team.team} como Pick 1 y abrir Simulador de Alianzas`}
+                title={`Asignar a #${topMatch.team.team} como Pick 1 y abrir Simulador`}
               >
                 Simular #1 (#{topMatch.team.team}) →
               </button>
@@ -404,7 +366,7 @@ export default function AllianceMatchFinder({
       {/* ================= SECCIÓN B: SPOTLIGHT SHOWCASE + CANCHA 6×6 ================= */}
       {!spotlight ? (
         <div className="panel" style={{ padding: '28px', textAlign: 'center', fontSize: '13px', color: 'var(--text-muted)' }}>
-          No hay candidatos disponibles con los filtros actuales. Prueba desactivar &ldquo;Ocultar Drafted&rdquo;, &ldquo;Excluir Rivales&rdquo; o &ldquo;Solo con Pit&rdquo;.
+          Sin candidatos con estos filtros.
         </div>
       ) : (
         <div className="match-spotlight-grid">
@@ -435,7 +397,7 @@ export default function AllianceMatchFinder({
                       fontWeight: 900,
                     }}
                   >
-                    {spotlightRank === 1 ? '✦ #1 MATCH IDEAL' : `INSPECCIONANDO #${spotlightRank} MATCH`}
+                    {spotlightRank === 1 ? '#1 IDEAL' : `#${spotlightRank}`}
                   </span>
                   {selectedPick1 === spotlight.team.team && (
                     <span
@@ -449,7 +411,7 @@ export default function AllianceMatchFinder({
                         fontWeight: 800,
                       }}
                     >
-                      ✓ Pick 1 Actual
+                      ✓ Pick 1
                     </span>
                   )}
                 </div>
@@ -654,14 +616,14 @@ export default function AllianceMatchFinder({
                 className="btn-rag"
                 style={{ flex: 1, justifyContent: 'center' }}
               >
-                Simular en Playoffs →
+                Simular →
               </button>
               <button
                 type="button"
                 onClick={() => onSelectPick1(spotlight.team.team)}
                 className={`btn-ghost ${selectedPick1 === spotlight.team.team ? 'active' : ''}`}
               >
-                {selectedPick1 === spotlight.team.team ? '✓ Pick 1 activo' : 'Elegir Pick 1'}
+                {selectedPick1 === spotlight.team.team ? '✓ Pick 1' : 'Pick 1'}
               </button>
               <button
                 type="button"
@@ -675,7 +637,7 @@ export default function AllianceMatchFinder({
                 onClick={() => onOpenProfile(spotlight.team.team)}
                 className="btn-ghost"
               >
-                Ver Perfil Completo ↗
+                Perfil ↗
               </button>
             </div>
           </div>
@@ -683,7 +645,7 @@ export default function AllianceMatchFinder({
           {/* Derecha: Vista Previa Auto 6×6 */}
           <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div className="panel-header" style={{ marginBottom: 0 }}>
-              <span className="panel-title">Vista Previa Auto (6×6 BIOBUZZ)</span>
+              <span className="panel-title">Zonas Auto</span>
               <span
                 style={{
                   background: spotlight.hasAutoCollision ? 'rgba(255, 209, 102, 0.14)' : 'rgba(16, 185, 129, 0.14)',
@@ -695,7 +657,7 @@ export default function AllianceMatchFinder({
                   fontWeight: 800,
                 }}
               >
-                {spotlight.hasAutoCollision ? `⚠ Empalme en Zona ${spotlight.team.topStartPos}` : '✓ Rutas Limpias'}
+                {spotlight.hasAutoCollision ? `Choque Zona ${spotlight.team.topStartPos}` : 'Auto libre'}
               </span>
             </div>
 
@@ -974,7 +936,7 @@ export default function AllianceMatchFinder({
                       className={`btn-ghost ${isPick1 ? 'active' : ''}`}
                       style={{ flex: 1, justifyContent: 'center', fontSize: '11px', padding: '6px 8px' }}
                     >
-                      {isPick1 ? '✓ Pick 1 activo' : 'Elegir Pick 1'}
+                      {isPick1 ? '✓ Pick 1' : 'Pick 1'}
                     </button>
                     <button
                       type="button"

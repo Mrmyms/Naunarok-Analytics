@@ -73,6 +73,16 @@ function minMaxNormalize(val: number, min: number, max: number): number {
   return clamp100(((val - min) / (max - min)) * 100);
 }
 
+function getEffectiveNet(t: TeamAnalytics): number {
+  if (t.matchesPlayed > 0) return t.epaNetAvg;
+  return t.bopr?.bopr ?? t.ftcScout?.npOpr ?? t.toa?.toaNpOpr ?? t.timestone?.epa ?? t.epaNetAvg;
+}
+
+function getEffectiveAuto(t: TeamAnalytics): number {
+  if (t.matchesPlayed > 0) return t.autoAvg;
+  return t.bopr?.autoBopr ?? t.ftcScout?.autoOpr ?? t.timestone?.autoEst ?? t.autoAvg;
+}
+
 export function computeTeamClassification(
   team: TeamAnalytics,
   allTeams: TeamAnalytics[],
@@ -80,15 +90,15 @@ export function computeTeamClassification(
 ): TeamClassification {
   const weights = SCORING_PROFILES[profileId].weights;
 
-  const epas = allTeams.map((t) => t.epaNetAvg);
+  const epas = allTeams.map(getEffectiveNet);
   const minEpa = epas.length ? Math.min(...epas) : 0;
   const maxEpa = epas.length ? Math.max(...epas) : 1;
-  const epaNorm = minMaxNormalize(team.epaNetAvg, minEpa, maxEpa);
+  const epaNorm = minMaxNormalize(getEffectiveNet(team), minEpa, maxEpa);
 
   const oprVals = allTeams
-    .map((t) => t.bopr?.bopr ?? t.timestone?.opr)
+    .map((t) => t.bopr?.bopr ?? t.ftcScout?.npOpr ?? t.toa?.toaNpOpr ?? t.timestone?.opr)
     .filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v));
-  const teamOpr = team.bopr?.bopr ?? team.timestone?.opr;
+  const teamOpr = team.bopr?.bopr ?? team.ftcScout?.npOpr ?? team.toa?.toaNpOpr ?? team.timestone?.opr;
   let offensive = epaNorm;
   if (teamOpr !== null && teamOpr !== undefined && oprVals.length >= 2) {
     const oprNorm = minMaxNormalize(teamOpr, Math.min(...oprVals), Math.max(...oprVals));
@@ -109,14 +119,14 @@ export function computeTeamClassification(
     defensive = dprInvNorm * 0.7 + clamp100(team.gardenDescorePct) * 0.3;
   }
 
-  const autos = allTeams.map((t) => t.autoAvg);
+  const autos = allTeams.map(getEffectiveAuto);
   const auto = minMaxNormalize(
-    team.autoAvg,
+    getEffectiveAuto(team),
     autos.length ? Math.min(...autos) : 0,
     autos.length ? Math.max(...autos) : 1
   );
 
-  const reliability = clamp100(team.reliabilityPct);
+  const reliability = team.matchesPlayed > 0 ? clamp100(team.reliabilityPct) : clamp100(team.timestone?.reliabilityPct ?? 85);
   const driver = clamp100((team.driverAvg / 5) * 100);
 
   const rawScore =
