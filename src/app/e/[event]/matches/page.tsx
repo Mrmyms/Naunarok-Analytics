@@ -15,7 +15,7 @@ import { cn } from '@/lib/cn';
 type MatchFilter = 'all' | 'mine' | 'upcoming' | 'played' | 'playoffs';
 
 export default function MatchesPage() {
-  const { eventCode, payload, loading, myTeam, teamMap } = useBeyonder();
+  const { eventCode, payload, loading, myTeam, teamMap, openQuickPeek } = useBeyonder();
   const [filter, setFilter] = useState<MatchFilter>('all');
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
@@ -62,7 +62,7 @@ export default function MatchesPage() {
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">
-          Matches · {eventCode}
+          Horario · {eventCode}
         </h1>
 
         <Link href={`${base}/simulator`}>
@@ -159,11 +159,12 @@ export default function MatchesPage() {
                     {/* Red */}
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       {m.red.map((t) => (
-                        <Link
+                        <button
                           key={t}
-                          href={`${base}/team/${t}`}
+                          type="button"
+                          onClick={() => openQuickPeek(t)}
                           className={cn(
-                            'rounded-md border px-2 py-1 font-mono text-xs font-bold transition-colors',
+                            'rounded-md border px-2 py-1 font-mono text-xs font-bold transition-colors cursor-pointer',
                             t === myTeam
                               ? 'border-purple-400 bg-purple-500/25 text-white'
                               : 'border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-400'
@@ -171,7 +172,7 @@ export default function MatchesPage() {
                           title={`npOPR: ${getTeamNpOpr(teamMap.get(t))?.toFixed(1) ?? '—'}`}
                         >
                           {t}
-                        </Link>
+                        </button>
                       ))}
                     </div>
 
@@ -185,7 +186,7 @@ export default function MatchesPage() {
                           <span className={redWin ? 'text-rose-300' : 'text-slate-300'}>
                             {m.redScore ?? '—'}
                           </span>
-                          <span className="text-slate-500">:</span>
+                          <span className="text-slate-400">:</span>
                           <span className={blueWin ? 'text-blue-300' : 'text-slate-300'}>
                             {m.blueScore ?? '—'}
                           </span>
@@ -193,7 +194,7 @@ export default function MatchesPage() {
                       ) : (
                         <div className="flex items-center gap-1.5 font-mono text-xs font-bold">
                           <span className="text-rose-300">{m.redEst?.toFixed(0) ?? '—'}</span>
-                          <span className="text-slate-500">vs</span>
+                          <span className="text-slate-400">vs</span>
                           <span className="text-blue-300">{m.blueEst?.toFixed(0) ?? '—'}</span>
                         </div>
                       )}
@@ -207,11 +208,12 @@ export default function MatchesPage() {
                     {/* Blue */}
                     <div className="flex flex-wrap items-center justify-start gap-1.5">
                       {m.blue.map((t) => (
-                        <Link
+                        <button
                           key={t}
-                          href={`${base}/team/${t}`}
+                          type="button"
+                          onClick={() => openQuickPeek(t)}
                           className={cn(
-                            'rounded-md border px-2 py-1 font-mono text-xs font-bold transition-colors',
+                            'rounded-md border px-2 py-1 font-mono text-xs font-bold transition-colors cursor-pointer',
                             t === myTeam
                               ? 'border-purple-400 bg-purple-500/25 text-white'
                               : 'border-blue-500/30 bg-blue-500/10 text-blue-200 hover:border-blue-400'
@@ -219,7 +221,7 @@ export default function MatchesPage() {
                           title={`npOPR: ${getTeamNpOpr(teamMap.get(t))?.toFixed(1) ?? '—'}`}
                         >
                           {t}
-                        </Link>
+                        </button>
                       ))}
                     </div>
                   </div>

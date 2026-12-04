@@ -3,9 +3,9 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  Activity,
   ArrowRight,
   Calendar,
-  Compass,
   GitCompare,
   ListChecks,
   RefreshCw,
@@ -23,11 +23,13 @@ export function CommandPalette() {
   const router = useRouter();
   const {
     eventCode,
+    season,
     payload,
     commandOpen,
     setCommandOpen,
     classificationByTeam,
     setEventPickerOpen,
+    setOpsDrawerOpen,
     triggerTimestoneRefresh,
   } = useBeyonder();
 
@@ -53,6 +55,8 @@ export function CommandPalette() {
 
   const items = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
+    const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
+    const seasonAmp = season !== 2026 ? `&season=${season}` : '';
     const out: Array<{
       id: string;
       group: string;
@@ -74,7 +78,7 @@ export function CommandPalette() {
         title: `Comparar #${t1} vs #${t2}`,
         subtitle: 'Abrir perfil lado a lado con radar y desglose BIOBUZZ',
         icon: <GitCompare className="h-4 w-4 text-purple-400" />,
-        run: () => router.push(`/e/${eventCode}/team/${t1}?compare=${t2}`),
+        run: () => router.push(`/e/${eventCode}/team/${t1}?compare=${t2}${seasonAmp}`),
       });
     }
 
@@ -99,7 +103,7 @@ export function CommandPalette() {
         subtitle: `Rank #${t.rank} · EPA ${t.epaNetAvg.toFixed(1)}${opr !== null ? ` · npOPR ${opr.toFixed(1)}` : ''}`,
         badge: cls ? `Tier ${cls.tier}` : undefined,
         icon: <Trophy className="h-4 w-4 text-sky-400" />,
-        run: () => router.push(`/e/${eventCode}/team/${t.team}`),
+        run: () => router.push(`/e/${eventCode}/team/${t.team}${seasonSuffix}`),
       });
     }
 
@@ -117,7 +121,7 @@ export function CommandPalette() {
             subtitle: `Rojo (${fm.red.join(' · ')}) vs Azul (${fm.blue.join(' · ')})`,
             badge: fm.played ? `${fm.redScore ?? 0}-${fm.blueScore ?? 0}` : 'Próximo',
             icon: <Swords className="h-4 w-4 text-rose-400" />,
-            run: () => router.push(`/e/${eventCode}/match/${fm.matchNum}`),
+            run: () => router.push(`/e/${eventCode}/match/${fm.matchNum}${seasonSuffix}`),
           });
         }
       } else {
@@ -127,7 +131,7 @@ export function CommandPalette() {
           title: `Ir a Match #${mNum}`,
           subtitle: 'Abrir breakdown de partido',
           icon: <Swords className="h-4 w-4 text-rose-400" />,
-          run: () => router.push(`/e/${eventCode}/match/${mNum}`),
+          run: () => router.push(`/e/${eventCode}/match/${mNum}${seasonSuffix}`),
         });
       }
     }
@@ -137,48 +141,56 @@ export function CommandPalette() {
       {
         id: 'nav-cmd',
         group: 'Navegación',
-        title: 'Centro de Comando',
-        subtitle: 'Inicio',
-        icon: <Compass className="h-4 w-4 text-purple-400" />,
-        run: () => router.push(`/e/${eventCode}`),
+        title: 'Match',
+        subtitle: 'Resumen de equipo y próximo partido',
+        icon: <Swords className="h-4 w-4 text-purple-400" />,
+        run: () => router.push(`/e/${eventCode}${seasonSuffix}`),
       },
       {
         id: 'nav-rank',
         group: 'Navegación',
-        title: 'Rankings',
-        subtitle: 'OPR y standings',
+        title: 'Equipos',
+        subtitle: 'Rankings OPR y standings',
         icon: <Trophy className="h-4 w-4 text-amber-300" />,
-        run: () => router.push(`/e/${eventCode}/rankings`),
+        run: () => router.push(`/e/${eventCode}/rankings${seasonSuffix}`),
       },
       {
         id: 'nav-matches',
         group: 'Navegación',
-        title: 'Matches',
-        subtitle: 'Horario y win%',
+        title: 'Horario',
+        subtitle: 'Matches y win%',
         icon: <Calendar className="h-4 w-4 text-sky-400" />,
-        run: () => router.push(`/e/${eventCode}/matches`),
+        run: () => router.push(`/e/${eventCode}/matches${seasonSuffix}`),
       },
       {
         id: 'nav-pick',
         group: 'Navegación',
-        title: 'Picklist',
-        subtitle: 'Orden de alianzas',
+        title: 'Alianzas',
+        subtitle: 'Picklist y orden de selección',
         icon: <ListChecks className="h-4 w-4 text-emerald-400" />,
-        run: () => router.push(`/e/${eventCode}/picklist`),
+        run: () => router.push(`/e/${eventCode}/picklist${seasonSuffix}`),
       },
       {
         id: 'nav-sim',
         group: 'Navegación',
-        title: 'Simulador',
-        subtitle: 'Match Perfecto y 2v2',
+        title: 'Simulador 2v2',
+        subtitle: 'Match Perfecto y simulación 2v2',
         icon: <Sparkles className="h-4 w-4 text-purple-400" />,
-        run: () => router.push(`/e/${eventCode}/simulator`),
+        run: () => router.push(`/e/${eventCode}/simulator${seasonSuffix}`),
+      },
+      {
+        id: 'act-ops',
+        group: 'Acciones',
+        title: 'Operaciones & Cobertura (Ops)',
+        subtitle: 'Estado de fuentes, Pits faltantes y Timestone',
+        icon: <Activity className="h-4 w-4 text-emerald-400" />,
+        run: () => setOpsDrawerOpen(true),
       },
       {
         id: 'act-ev',
         group: 'Acciones',
         title: 'Cambiar evento',
-        subtitle: 'Cambiar evento',
+        subtitle: 'Explorar torneos FTC',
         icon: <Search className="h-4 w-4 text-slate-300" />,
         run: () => setEventPickerOpen(true),
       },
@@ -210,7 +222,9 @@ export function CommandPalette() {
     payload?.teams,
     deferredQuery,
     router,
+    season,
     setEventPickerOpen,
+    setOpsDrawerOpen,
     triggerTimestoneRefresh,
   ]);
 

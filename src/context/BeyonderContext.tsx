@@ -77,6 +77,11 @@ interface BeyonderContextValue {
   setCommandOpen: React.Dispatch<React.SetStateAction<boolean>>;
   eventPickerOpen: boolean;
   setEventPickerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  quickPeekTeam: number | null;
+  openQuickPeek: (teamNum: number) => void;
+  closeQuickPeek: () => void;
+  opsDrawerOpen: boolean;
+  setOpsDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
 
   liveAnnouncement: string;
   announce: (msg: string) => void;
@@ -139,7 +144,24 @@ export function BeyonderProvider({
 
   const [commandOpen, setCommandOpen] = useState<boolean>(false);
   const [eventPickerOpen, setEventPickerOpen] = useState<boolean>(false);
+  const [quickPeekTeam, setQuickPeekTeam] = useState<number | null>(null);
+  const [opsDrawerOpen, setOpsDrawerOpen] = useState<boolean>(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
+
+  const openQuickPeek = useCallback((teamNum: number) => {
+    if (Number.isFinite(teamNum) && teamNum > 0) {
+      setOpsDrawerOpen(false);
+      setQuickPeekTeam(Math.round(teamNum));
+    }
+  }, []);
+
+  const closeQuickPeek = useCallback(() => {
+    setQuickPeekTeam(null);
+  }, []);
+
+  useEffect(() => {
+    setQuickPeekTeam(null);
+  }, [cleanEvent]);
 
   const autoTriggeredRef = useRef<Set<string>>(new Set());
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -805,6 +827,11 @@ export function BeyonderProvider({
     setCommandOpen,
     eventPickerOpen,
     setEventPickerOpen,
+    quickPeekTeam,
+    openQuickPeek,
+    closeQuickPeek,
+    opsDrawerOpen,
+    setOpsDrawerOpen,
     liveAnnouncement,
     announce,
   };

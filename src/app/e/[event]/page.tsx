@@ -41,6 +41,7 @@ export default function CommandCenterPage() {
     classificationByTeam,
     picklistEntries,
     setEventPickerOpen,
+    openQuickPeek,
   } = useBeyonder();
 
   const teams = useMemo(() => payload?.teams || [], [payload]);
@@ -328,11 +329,12 @@ export default function CommandCenterPage() {
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {nextMatch.red.map((t) => (
-                        <Link
+                        <button
                           key={t}
-                          href={`${base}/team/${t}`}
+                          type="button"
+                          onClick={() => openQuickPeek(t)}
                           className={cn(
-                            'rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition-colors',
+                            'rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition-colors cursor-pointer',
                             t === myTeam
                               ? 'border-purple-400 bg-purple-500/25 text-white'
                               : 'border-[#23283D] bg-[#090A0F]/60 text-slate-200 hover:border-rose-400/50'
@@ -342,7 +344,7 @@ export default function CommandCenterPage() {
                           <span className="ml-1.5 text-[10px] font-normal text-slate-400">
                             {getTeamNpOpr(teamMap.get(t))?.toFixed(0) ?? ''}
                           </span>
-                        </Link>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -372,11 +374,12 @@ export default function CommandCenterPage() {
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {nextMatch.blue.map((t) => (
-                        <Link
+                        <button
                           key={t}
-                          href={`${base}/team/${t}`}
+                          type="button"
+                          onClick={() => openQuickPeek(t)}
                           className={cn(
-                            'rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition-colors',
+                            'rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition-colors cursor-pointer',
                             t === myTeam
                               ? 'border-purple-400 bg-purple-500/25 text-white'
                               : 'border-[#23283D] bg-[#090A0F]/60 text-slate-200 hover:border-blue-400/50'
@@ -386,7 +389,7 @@ export default function CommandCenterPage() {
                           <span className="ml-1.5 text-[10px] font-normal text-slate-400">
                             {getTeamNpOpr(teamMap.get(t))?.toFixed(0) ?? ''}
                           </span>
-                        </Link>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -415,7 +418,14 @@ export default function CommandCenterPage() {
                 {partnerNum > 0 && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="text-slate-400">
-                      Aliado <Link href={`${base}/team/${partnerNum}`} className="font-mono font-bold text-white hover:underline">#{partnerNum}</Link>
+                      Aliado{' '}
+                      <button
+                        type="button"
+                        onClick={() => openQuickPeek(partnerNum)}
+                        className="font-mono font-bold text-white hover:underline cursor-pointer"
+                      >
+                        #{partnerNum}
+                      </button>
                       {partnerData?.topStartPos && partnerData.topStartPos !== '—'
                         ? ` · Zona ${partnerData.topStartPos}`
                         : ''}
@@ -460,13 +470,14 @@ export default function CommandCenterPage() {
                 const opr = getTeamNpOpr(t);
                 const name = getTeamDisplayName(t);
                 return (
-                  <Link
+                  <button
                     key={t.team}
-                    href={`${base}/team/${t.team}`}
-                    className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[#131622] transition-colors"
+                    type="button"
+                    onClick={() => openQuickPeek(t.team)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[#131622] transition-colors cursor-pointer"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="w-5 font-mono text-xs font-bold text-slate-500 tabular">
+                      <span className="w-5 font-mono text-xs font-bold text-slate-400 tabular">
                         #{idx + 1}
                       </span>
                       <div className="min-w-0">
@@ -495,18 +506,18 @@ export default function CommandCenterPage() {
                     <div className="flex items-center gap-4 text-right tabular">
                       <div>
                         <div className="text-[10px] text-slate-400">npOPR</div>
-                        <div className="font-mono text-xs font-bold text-sky-300">
+                        <div className="font-mono text-xs font-bold text-white">
                           {opr !== null ? opr.toFixed(1) : '—'}
                         </div>
                       </div>
                       <div>
                         <div className="text-[10px] text-slate-400">EPA</div>
-                        <div className="font-mono text-xs font-bold text-white">
+                        <div className="font-mono text-xs font-bold text-slate-300">
                           {getTeamEpa(t).toFixed(1)}
                         </div>
                       </div>
                     </div>
-                  </Link>
+                  </button>
                 );
               })}
             </div>
@@ -542,13 +553,14 @@ export default function CommandCenterPage() {
                     const t = teamMap.get(entry.teamNumber);
                     const meta = PICK_TAG_META[(entry.tag as PickTag) || 'none'];
                     return (
-                      <Link
+                      <button
                         key={entry.teamNumber}
-                        href={`${base}/team/${entry.teamNumber}`}
-                        className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-[#131622] transition-colors"
+                        type="button"
+                        onClick={() => openQuickPeek(entry.teamNumber)}
+                        className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-[#131622] transition-colors cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-slate-500 w-5 tabular">
+                          <span className="font-mono text-xs font-bold text-slate-400 w-5 tabular">
                             {idx + 1}.
                           </span>
                           <span className="font-mono text-sm font-black text-white">
@@ -559,7 +571,7 @@ export default function CommandCenterPage() {
                           </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono text-xs font-bold text-sky-300 tabular">
+                          <span className="font-mono text-xs font-bold text-slate-200 tabular">
                             {getTeamNpOpr(t)?.toFixed(1) ?? '—'}
                           </span>
                           <span
@@ -569,7 +581,7 @@ export default function CommandCenterPage() {
                             {meta.label}
                           </span>
                         </div>
-                      </Link>
+                      </button>
                     );
                   })}
                 </div>
@@ -591,10 +603,11 @@ export default function CommandCenterPage() {
               <CardContent className="p-0">
                 <div className="divide-y divide-[#23283D]/70">
                   {topStandings.map((s) => (
-                    <Link
+                    <button
                       key={s.team}
-                      href={`${base}/team/${s.team}`}
-                      className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-[#131622] transition-colors text-xs"
+                      type="button"
+                      onClick={() => openQuickPeek(s.team)}
+                      className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[#131622] transition-colors text-xs cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="font-mono font-black text-amber-300 w-5 tabular">
@@ -605,11 +618,11 @@ export default function CommandCenterPage() {
                       </div>
                       <div className="flex items-center gap-3 tabular shrink-0">
                         <span className="text-slate-300 font-mono">{s.rpsTotales.toFixed(1)} RP</span>
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                        <span className="rounded bg-[#131622] border border-[#23283D] px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-200">
                           Top4 {s.probTop4Pct.toFixed(0)}%
                         </span>
                       </div>
-                    </Link>
+                    </button>
                   ))}
                 </div>
               </CardContent>

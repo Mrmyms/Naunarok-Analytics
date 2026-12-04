@@ -8,18 +8,19 @@ import {
   Calendar,
   ChevronDown,
   CloudOff,
-  Compass,
   ListChecks,
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
+  Swords,
   Trophy,
   UploadCloud,
 } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
 import { CommandPalette } from '@/components/shell/CommandPalette';
 import { EventPickerModal } from '@/components/shell/EventPickerModal';
+import { OpsHealthDrawer } from '@/components/shell/OpsHealthDrawer';
+import { TeamQuickPeekDrawer } from '@/components/shell/TeamQuickPeekDrawer';
 import { cn } from '@/lib/cn';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -39,9 +40,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     timestoneRefreshing,
     timestoneStatusMsg,
     setTimestoneStatusMsg,
-    triggerTimestoneRefresh,
     setCommandOpen,
     setEventPickerOpen,
+    setOpsDrawerOpen,
     liveAnnouncement,
   } = useBeyonder();
 
@@ -51,19 +52,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const base = `/e/${eventCode}`;
   const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
   const navItems = [
-    { href: `${base}${seasonSuffix}`, path: base, label: 'Comando', mobileLabel: 'Comando', icon: Compass, exact: true },
-    { href: `${base}/rankings${seasonSuffix}`, path: `${base}/rankings`, label: 'Rankings', mobileLabel: 'Stats', icon: Trophy, exact: false },
+    { href: `${base}${seasonSuffix}`, path: base, label: 'Match', icon: Swords, exact: true },
+    { href: `${base}/rankings${seasonSuffix}`, path: `${base}/rankings`, label: 'Equipos', icon: Trophy, exact: false },
     {
       href: `${base}/matches${seasonSuffix}`,
       path: `${base}/matches`,
-      label: 'Matches',
-      mobileLabel: 'Matches',
+      label: 'Horario',
       icon: Calendar,
       exact: false,
       matchPrefix: `${base}/match`,
     },
-    { href: `${base}/picklist${seasonSuffix}`, path: `${base}/picklist`, label: 'Picklist', mobileLabel: 'Picklist', icon: ListChecks, exact: false },
-    { href: `${base}/simulator${seasonSuffix}`, path: `${base}/simulator`, label: 'Simulador', mobileLabel: 'Alianza', icon: Sparkles, exact: false },
+    {
+      href: `${base}/picklist${seasonSuffix}`,
+      path: `${base}/picklist`,
+      label: 'Alianzas',
+      icon: ListChecks,
+      exact: false,
+      matchPrefix: `${base}/simulator`,
+    },
   ];
 
   const isNavActive = (item: (typeof navItems)[number]) => {
@@ -235,17 +241,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             )}
 
-            {/* Timestone button */}
+            {/* Ops & Timestone Drawer Trigger */}
             <button
               type="button"
-              onClick={() => triggerTimestoneRefresh(false)}
-              disabled={timestoneRefreshing}
+              onClick={() => setOpsDrawerOpen(true)}
+              aria-label="Abrir panel de operaciones y Timestone"
               title={
                 ts?.updatedAt
-                  ? `Timestone actualizado: ${new Date(ts.updatedAt).toLocaleString('es-MX')} — Clic para recalcular`
-                  : 'Ejecutar simulación Monte Carlo Timestone'
+                  ? `Operaciones & Datos · Timestone: ${new Date(ts.updatedAt).toLocaleString('es-MX')}`
+                  : 'Operaciones, Cobertura y Timestone'
               }
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#23283D] bg-[#131622] px-2 sm:px-2.5 text-xs font-semibold text-slate-200 hover:border-[#343B59] hover:bg-[#1A1E2E] disabled:opacity-60 transition-colors cursor-pointer tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#23283D] bg-[#131622] px-2 sm:px-2.5 text-xs font-semibold text-slate-200 hover:border-[#343B59] hover:bg-[#1A1E2E] transition-colors cursor-pointer tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
             >
               <Activity
                 aria-hidden="true"
@@ -261,7 +267,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="hidden sm:inline">
                 {timestoneRefreshing
                   ? 'Simulando'
-                  : `TS${ts?.ageMinutes !== null && ts?.ageMinutes !== undefined ? ` ${ts.ageMinutes}m` : ''}`}
+                  : ts?.ageMinutes !== null && ts?.ageMinutes !== undefined
+                    ? `TS ${ts.ageMinutes}m`
+                    : 'Ops'}
               </span>
             </button>
 
@@ -294,7 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setTimestoneStatusMsg(null)}
-                className="text-slate-500 hover:text-slate-300 cursor-pointer"
+                className="text-slate-400 hover:text-slate-200 cursor-pointer"
               >
                 Ocultar
               </button>
@@ -309,15 +317,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Footer */}
-      <footer className="hidden md:block border-t border-[#23283D]/60 bg-[#090A0F]/80 py-3 text-xs text-slate-500">
+      <footer className="hidden md:block border-t border-[#23283D]/60 bg-[#090A0F]/80 py-3 text-xs text-slate-400">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between px-5">
           <div className="flex items-center gap-2.5">
-            <img src="/nautilus-logo.png" alt="Nautilus 4010" width={16} height={16} className="h-4 w-auto opacity-75" />
+            <img src="/nautilus-logo.png" alt="Nautilus 4010" width={16} height={16} className="h-4 w-auto opacity-80" />
             <span aria-hidden="true">×</span>
-            <img src="/ragnarok-logo.svg" alt="Ragnarok" width={16} height={16} className="h-4 w-auto opacity-75" />
+            <img src="/ragnarok-logo.svg" alt="Ragnarok" width={16} height={16} className="h-4 w-auto opacity-80" />
           </div>
           <div className="tabular">
-            <span className="text-slate-300 font-semibold">{eventCode}</span>
+            <span className="text-slate-200 font-semibold">{eventCode}</span>
             {payload?.updatedAt ? ` · ${payload.updatedAt}` : ''}
           </div>
         </div>
@@ -329,7 +337,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         aria-label="Navegación móvil"
       >
-        <div className="grid grid-cols-5 h-15">
+        <div className="grid grid-cols-4 h-15">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = isNavActive(item);
@@ -338,25 +346,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors',
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors',
                   active ? 'text-purple-300' : 'text-slate-400 hover:text-slate-200'
                 )}
               >
                 <div
                   className={cn(
-                    'flex h-7 w-11 items-center justify-center rounded-full transition-colors',
+                    'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
                     active ? 'bg-purple-500/20 text-purple-300' : 'bg-transparent'
                   )}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-4 w-4" aria-hidden="true" />
                 </div>
-                <span>{item.mobileLabel}</span>
+                <span>{item.label}</span>
               </Link>
             );
           })}
         </div>
       </nav>
 
+      <TeamQuickPeekDrawer />
+      <OpsHealthDrawer />
       <CommandPalette />
       <EventPickerModal />
     </div>

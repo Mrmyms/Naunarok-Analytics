@@ -129,9 +129,41 @@ button,
   }
 }
 
+@keyframes drawerInRight {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sheetInUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .modal-enter {
     animation: modalEnter 180ms var(--ease-out) both;
+  }
+
+  .drawer-enter-right {
+    animation: drawerInRight 220ms var(--ease-drawer) both;
+  }
+
+  .sheet-enter-up {
+    animation: sheetInUp 220ms var(--ease-drawer) both;
   }
 }
 

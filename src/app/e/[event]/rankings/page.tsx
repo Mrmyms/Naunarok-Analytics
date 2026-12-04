@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Camera, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Camera, Search } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
 import {
   getTeamAutoOpr,
@@ -23,14 +22,14 @@ import {
   type ScoringProfileId,
 } from '@/lib/roles';
 import type { TeamAnalytics } from '@/lib/types';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { PercentilePill } from '@/components/ui/percentile-pill';
 import { SegmentedTabs } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 
-type SubTab = 'rankings' | 'standings' | 'audit';
+type SubTab = 'rankings' | 'standings';
 type PresetId = 'ftsee' | 'biobuzz' | 'toa';
 type SortKey =
   | 'rank'
@@ -111,6 +110,9 @@ export default function RankingsPage() {
     classificationByTeam,
     picklistMap,
     cyclePickTag,
+    openQuickPeek,
+    timestoneRefreshing,
+    triggerTimestoneRefresh,
   } = useBeyonder();
 
   const [subTab, setSubTab] = useState<SubTab>('rankings');
@@ -128,7 +130,7 @@ export default function RankingsPage() {
 
   useEffect(() => {
     const sub = searchParams.get('sub');
-    if (sub === 'standings' || sub === 'audit' || sub === 'rankings') {
+    if (sub === 'standings' || sub === 'rankings') {
       setSubTab(sub);
     }
   }, [searchParams]);
@@ -231,7 +233,6 @@ export default function RankingsPage() {
     }
   };
 
-  const base = `/e/${eventCode}`;
   const hasActiveFilters =
     search.trim() !== '' ||
     roleFilter !== 'ALL' ||
@@ -265,7 +266,7 @@ export default function RankingsPage() {
       {/* Header & Sub-tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">
-          Rankings · {eventCode}
+          Equipos · {eventCode}
         </h1>
 
         <SegmentedTabs
@@ -277,11 +278,6 @@ export default function RankingsPage() {
               id: 'standings',
               label: 'Standings',
               badge: payload?.timestone?.standings?.length || 0,
-            },
-            {
-              id: 'audit',
-              label: 'TOA',
-              badge: payload?.toa?.flaggedAuditsCount || 0,
             },
           ]}
         />
@@ -339,7 +335,7 @@ export default function RankingsPage() {
                 options={[
                   { id: 'ftsee', label: 'FTSee Pro' },
                   { id: 'biobuzz', label: 'BIOBUZZ' },
-                  { id: 'toa', label: 'Cruce TOA' },
+                  { id: 'toa', label: 'Oficial TOA' },
                 ]}
               />
             </div>
@@ -436,10 +432,10 @@ export default function RankingsPage() {
                           TOA npOPR
                         </th>
                         <th className="px-3 py-2.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                          Δ Scout-TOA
+                          TOA OPR
                         </th>
-                        <th className="px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                          Sesgo
+                        <th className="px-3 py-2.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          W-L-T
                         </th>
                         <SortHeader label="Rel%" k="reliability" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                       </>
@@ -475,7 +471,11 @@ export default function RankingsPage() {
                         </td>
 
                         <td className={cn('px-3 py-2.5', sortKey === 'team' && 'bg-purple-500/[0.04]')}>
-                          <Link href={`${base}/team/${t.team}`} className="group block">
+                          <button
+                            type="button"
+                            onClick={() => openQuickPeek(t.team)}
+                            className="group block text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 rounded"
+                          >
                             <div className="flex items-center gap-2">
                               <span className="font-mono text-sm font-black text-white group-hover:text-purple-300 transition-colors">
                                 {t.team}
@@ -485,14 +485,11 @@ export default function RankingsPage() {
                                   TÚ
                                 </span>
                               )}
-                              <span
-                                className="rounded px-1.5 py-0.5 text-[9px] font-bold"
-                                style={{ color: role.color, background: role.bg }}
-                              >
+                              <span className="rounded border border-[#23283D] bg-[#131622] px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
                                 {role.role}
                               </span>
                               {t.pit && (
-                                <span title="Tiene Pit Scouting" className="text-sky-400">
+                                <span title="Tiene Pit Scouting" className="text-slate-400">
                                   <Camera className="h-3 w-3" aria-hidden="true" />
                                 </span>
                               )}
@@ -502,7 +499,7 @@ export default function RankingsPage() {
                                 {name}
                               </div>
                             )}
-                          </Link>
+                          </button>
                         </td>
 
                         <td className="px-2 py-2.5">
@@ -537,7 +534,7 @@ export default function RankingsPage() {
                             <td className={cn('px-3 py-2.5 text-right', sortKey === 'npOpr' && 'bg-purple-500/[0.04]')}>
                               <div className="inline-flex items-center justify-end gap-1.5">
                                 <PercentilePill percentile={t.percentiles?.npOpr} compact />
-                                <span className="font-mono font-black text-sky-300">
+                                <span className="font-mono font-black text-white">
                                   {npOpr !== null ? npOpr.toFixed(1) : '—'}
                                 </span>
                               </div>
@@ -553,13 +550,8 @@ export default function RankingsPage() {
                             </td>
                             <td
                               className={cn(
-                                'px-3 py-2.5 text-right font-mono font-bold',
-                                sortKey === 'bccwm' && 'bg-purple-500/[0.04]',
-                                ccwm !== null && ccwm > 0
-                                  ? 'text-emerald-400'
-                                  : ccwm !== null && ccwm < 0
-                                    ? 'text-rose-400'
-                                    : 'text-slate-400'
+                                'px-3 py-2.5 text-right font-mono font-semibold text-slate-200',
+                                sortKey === 'bccwm' && 'bg-purple-500/[0.04]'
                               )}
                             >
                               {ccwm !== null ? (ccwm > 0 ? `+${ccwm.toFixed(1)}` : ccwm.toFixed(1)) : '—'}
@@ -568,7 +560,7 @@ export default function RankingsPage() {
                               {t.consistency ? (
                                 <span title={`σ=${t.consistency.stdDev} · ${t.consistency.label}`}>
                                   {t.consistency.floor}–{t.consistency.ceiling}{' '}
-                                  <span className="text-[10px] text-slate-500">
+                                  <span className="text-[10px] text-slate-400">
                                     σ{t.consistency.stdDev.toFixed(0)}
                                   </span>
                                 </span>
@@ -576,19 +568,9 @@ export default function RankingsPage() {
                                 '—'
                               )}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right', sortKey === 'luck' && 'bg-purple-500/[0.04]')}>
+                            <td className={cn('px-3 py-2.5 text-right font-mono text-slate-300', sortKey === 'luck' && 'bg-purple-500/[0.04]')}>
                               {t.scheduleLuck ? (
-                                <span
-                                  title={`Aliados ${t.scheduleLuck.allyAvg} vs Rivales ${t.scheduleLuck.oppAvg}`}
-                                  className={cn(
-                                    'rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
-                                    t.scheduleLuck.label === 'Fácil'
-                                      ? 'bg-emerald-500/15 text-emerald-300'
-                                      : t.scheduleLuck.label === 'Duro'
-                                        ? 'bg-rose-500/15 text-rose-300'
-                                        : 'bg-[#1A1E2E] text-slate-300'
-                                  )}
-                                >
+                                <span title={`Aliados ${t.scheduleLuck.allyAvg} vs Rivales ${t.scheduleLuck.oppAvg}`}>
                                   {t.scheduleLuck.luckDelta > 0
                                     ? `+${t.scheduleLuck.luckDelta}`
                                     : t.scheduleLuck.luckDelta}
@@ -608,22 +590,34 @@ export default function RankingsPage() {
                             <td className={cn('px-3 py-2.5 text-right font-mono font-black text-white', sortKey === 'epa' && 'bg-purple-500/[0.04]')}>
                               {getTeamEpa(t).toFixed(1)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-purple-300', sortKey === 'auto' && 'bg-purple-500/[0.04]')}>
+                            <td className={cn('px-3 py-2.5 text-right font-mono text-slate-200', sortKey === 'auto' && 'bg-purple-500/[0.04]')}>
                               {t.autoAvg.toFixed(1)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-sky-300', sortKey === 'tele' && 'bg-purple-500/[0.04]')}>
+                            <td className={cn('px-3 py-2.5 text-right font-mono text-slate-200', sortKey === 'tele' && 'bg-purple-500/[0.04]')}>
                               {t.teleAvg.toFixed(1)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-blue-300', sortKey === 'balancin' && 'bg-purple-500/[0.04]')}>
+                            <td className={cn('px-3 py-2.5 text-right font-mono text-slate-300', sortKey === 'balancin' && 'bg-purple-500/[0.04]')}>
                               {(t.balancinAutoAvg + t.balancinTeleAvg).toFixed(1)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-rose-300', sortKey === 'flor' && 'bg-purple-500/[0.04]')}>
+                            <td className={cn('px-3 py-2.5 text-right font-mono text-slate-300', sortKey === 'flor' && 'bg-purple-500/[0.04]')}>
                               {t.florAvg.toFixed(1)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-emerald-400', sortKey === 'reliability' && 'bg-purple-500/[0.04]')}>
+                            <td
+                              className={cn(
+                                'px-3 py-2.5 text-right font-mono font-bold',
+                                sortKey === 'reliability' && 'bg-purple-500/[0.04]',
+                                rel === null ? 'text-slate-400' : rel < 70 ? 'text-amber-300' : 'text-slate-200'
+                              )}
+                            >
                               {rel !== null ? `${rel.toFixed(0)}%` : '—'}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-amber-300', sortKey === 'fouls' && 'bg-purple-500/[0.04]')}>
+                            <td
+                              className={cn(
+                                'px-3 py-2.5 text-right font-mono font-bold',
+                                sortKey === 'fouls' && 'bg-purple-500/[0.04]',
+                                t.matchesPlayed > 0 && t.foulsAvg > 15 ? 'text-rose-300' : 'text-slate-300'
+                              )}
+                            >
                               {t.matchesPlayed > 0 ? t.foulsAvg.toFixed(1) : '—'}
                             </td>
                           </>
@@ -634,34 +628,25 @@ export default function RankingsPage() {
                             <td className={cn('px-3 py-2.5 text-right font-mono font-bold text-white', sortKey === 'epa' && 'bg-purple-500/[0.04]')}>
                               {t.epaNetAvg.toFixed(1)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-sky-300', sortKey === 'npOpr' && 'bg-purple-500/[0.04]')}>
+                            <td className={cn('px-3 py-2.5 text-right font-mono text-slate-200', sortKey === 'npOpr' && 'bg-purple-500/[0.04]')}>
                               {t.bopr?.bopr !== undefined ? t.bopr.bopr.toFixed(1) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-amber-300">
+                            <td className="px-3 py-2.5 text-right font-mono text-slate-200">
                               {t.toa?.toaNpOpr !== undefined ? t.toa.toaNpOpr.toFixed(1) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono">
-                              {t.crossCheck?.deltaScoutVsToa !== null &&
-                              t.crossCheck?.deltaScoutVsToa !== undefined
-                                ? t.crossCheck.deltaScoutVsToa.toFixed(1)
-                                : '—'}
+                            <td className="px-3 py-2.5 text-right font-mono text-slate-300">
+                              {t.toa?.toaOpr !== undefined ? t.toa.toaOpr.toFixed(1) : '—'}
                             </td>
-                            <td className="px-3 py-2.5">
-                              <Badge
-                                variant={
-                                  t.crossCheck?.biasTag === 'verificado'
-                                    ? 'emerald'
-                                    : t.crossCheck?.biasTag === 'subvaluado'
-                                      ? 'cyan'
-                                      : t.crossCheck?.biasTag === 'inflado'
-                                        ? 'rose'
-                                        : 'default'
-                                }
-                              >
-                                {t.crossCheck?.biasTag || 'sin_cruce'}
-                              </Badge>
+                            <td className="px-3 py-2.5 text-right font-mono text-slate-300">
+                              {getTeamRecord(t)}
                             </td>
-                            <td className={cn('px-3 py-2.5 text-right font-mono text-emerald-400', sortKey === 'reliability' && 'bg-purple-500/[0.04]')}>
+                            <td
+                              className={cn(
+                                'px-3 py-2.5 text-right font-mono font-bold',
+                                sortKey === 'reliability' && 'bg-purple-500/[0.04]',
+                                rel === null ? 'text-slate-400' : rel < 70 ? 'text-amber-300' : 'text-slate-200'
+                              )}
+                            >
                               {rel !== null ? `${rel.toFixed(0)}%` : '—'}
                             </td>
                           </>
@@ -694,9 +679,13 @@ export default function RankingsPage() {
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <Link href={`${base}/team/${t.team}`} className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => openQuickPeek(t.team)}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-bold text-slate-500">
+                        <span className="font-mono text-xs font-bold text-slate-400">
                           #{t.ftcScout?.rank ?? t.rank}
                         </span>
                         <span className="font-mono text-base font-black text-white">{t.team}</span>
@@ -708,10 +697,7 @@ export default function RankingsPage() {
                             {cls.tier} {cls.score}
                           </span>
                         )}
-                        <span
-                          className="rounded px-1.5 py-0.5 text-[10px] font-bold"
-                          style={{ color: role.color, background: role.bg }}
-                        >
+                        <span className="rounded border border-[#23283D] bg-[#131622] px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
                           {role.role}
                         </span>
                         <PercentilePill percentile={t.percentiles?.npOpr} compact />
@@ -721,7 +707,7 @@ export default function RankingsPage() {
                           {getTeamDisplayName(t)}
                         </div>
                       )}
-                    </Link>
+                    </button>
 
                     <button
                       type="button"
@@ -736,25 +722,30 @@ export default function RankingsPage() {
                   <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center tabular">
                     <div className="rounded bg-[#131622] px-1.5 py-1">
                       <div className="text-[9px] text-slate-400">npOPR</div>
-                      <div className="font-mono text-xs font-black text-sky-300">
+                      <div className="font-mono text-xs font-black text-white">
                         {npOpr !== null ? npOpr.toFixed(1) : '—'}
                       </div>
                     </div>
                     <div className="rounded bg-[#131622] px-1.5 py-1">
                       <div className="text-[9px] text-slate-400">EPA</div>
-                      <div className="font-mono text-xs font-bold text-white">
+                      <div className="font-mono text-xs font-bold text-slate-200">
                         {getTeamEpa(t).toFixed(1)}
                       </div>
                     </div>
                     <div className="rounded bg-[#131622] px-1.5 py-1">
                       <div className="text-[9px] text-slate-400">Auto</div>
-                      <div className="font-mono text-xs font-bold text-purple-300">
+                      <div className="font-mono text-xs font-bold text-slate-200">
                         {auOpr !== null ? auOpr.toFixed(1) : t.autoAvg.toFixed(1)}
                       </div>
                     </div>
                     <div className="rounded bg-[#131622] px-1.5 py-1">
                       <div className="text-[9px] text-slate-400">Rel%</div>
-                      <div className="font-mono text-xs font-bold text-emerald-400">
+                      <div
+                        className={cn(
+                          'font-mono text-xs font-bold',
+                          rel === null ? 'text-slate-400' : rel < 70 ? 'text-amber-300' : 'text-slate-200'
+                        )}
+                      >
                         {rel !== null ? `${rel.toFixed(0)}%` : '—'}
                       </div>
                     </div>
@@ -770,8 +761,16 @@ export default function RankingsPage() {
       {subTab === 'standings' && (
         <Card className="overflow-hidden">
           {!payload?.timestone?.standings?.length ? (
-            <div className="p-10 text-center text-xs text-slate-400">
-              Sin proyección para {eventCode}. Ejecuta TS arriba.
+            <div className="p-10 text-center space-y-3 text-xs text-slate-400">
+              <div>Sin proyección Timestone para {eventCode}.</div>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={timestoneRefreshing}
+                onClick={() => triggerTimestoneRefresh(false)}
+              >
+                {timestoneRefreshing ? 'Ejecutando Timestone…' : 'Ejecutar Timestone'}
+              </Button>
             </div>
           ) : (
             <div className="max-h-[72vh] overflow-auto">
@@ -801,10 +800,14 @@ export default function RankingsPage() {
                         #{s.rankProyectado}
                       </td>
                       <td className="px-3 py-2.5">
-                        <Link href={`${base}/team/${s.team}`} className="hover:underline">
+                        <button
+                          type="button"
+                          onClick={() => openQuickPeek(s.team)}
+                          className="text-left hover:underline cursor-pointer"
+                        >
                           <span className="font-mono font-black text-white">#{s.team}</span>{' '}
                           <span className="text-slate-400">{s.name}</span>
-                        </Link>
+                        </button>
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-slate-300">
                         {s.pjJugados} / {s.pjRestantes}
@@ -812,7 +815,7 @@ export default function RankingsPage() {
                       <td className="px-3 py-2.5 text-right font-mono text-slate-300">
                         {s.rpsReales.toFixed(1)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold text-sky-300">
+                      <td className="px-3 py-2.5 text-right font-mono font-bold text-white">
                         {s.rpsTotales.toFixed(1)}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-slate-200">
@@ -825,83 +828,14 @@ export default function RankingsPage() {
                         <div className="inline-flex items-center gap-2">
                           <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[#131622]">
                             <div
-                              className="h-full bg-emerald-400"
+                              className="h-full bg-purple-400"
                               style={{ width: `${Math.min(100, s.probTop4Pct)}%` }}
                             />
                           </div>
-                          <span className="font-mono font-bold text-emerald-300 w-10 text-right">
+                          <span className="font-mono font-bold text-slate-200 w-10 text-right">
                             {s.probTop4Pct.toFixed(0)}%
                           </span>
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* Auditoría TOA */}
-      {subTab === 'audit' && (
-        <Card className="overflow-hidden">
-          {!payload?.toa?.audits?.length ? (
-            <div className="p-10 text-center text-xs text-slate-400">
-              Sin auditorías TOA en {eventCode}.
-            </div>
-          ) : (
-            <div className="max-h-[72vh] overflow-auto">
-              <table className="w-full border-collapse text-xs tabular">
-                <thead className="sticky top-0 z-20 border-b border-[#23283D] bg-[#090A0F]/95 backdrop-blur-sm text-[11px] uppercase text-slate-400">
-                  <tr>
-                    <th className="px-3 py-2.5 text-left">Match</th>
-                    <th className="px-3 py-2.5 text-left">Alianza</th>
-                    <th className="px-3 py-2.5 text-left">Equipos</th>
-                    <th className="px-3 py-2.5 text-right">Oficial NP</th>
-                    <th className="px-3 py-2.5 text-right">Scouting Suma</th>
-                    <th className="px-3 py-2.5 text-right">Diferencia</th>
-                    <th className="px-3 py-2.5 text-left">Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#23283D]/60">
-                  {payload.toa.audits.map((a) => (
-                    <tr key={`${a.matchNum}-${a.alliance}`} className="hover:bg-[#131622]">
-                      <td className="px-3 py-2.5 font-mono font-bold">
-                        <Link href={`${base}/match/${a.matchNum}`} className="text-sky-300 hover:underline">
-                          Q{a.matchNum}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <Badge variant={a.alliance === 'ROJO' ? 'rose' : 'blue'}>{a.alliance}</Badge>
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-slate-300">
-                        {a.teams.join(' · ')}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold text-white">
-                        {a.officialNpScore}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-slate-300">
-                        {a.scoutedCount > 0 ? a.scoutSumNet : '—'}
-                      </td>
-                      <td
-                        className={cn(
-                          'px-3 py-2.5 text-right font-mono font-bold',
-                          a.flagged ? 'text-amber-300' : 'text-slate-400'
-                        )}
-                      >
-                        {a.diffNet !== null ? (a.diffNet > 0 ? `+${a.diffNet}` : a.diffNet) : '—'}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        {a.flagged ? (
-                          <Badge variant="amber">
-                            <AlertTriangle className="h-3 w-3" /> Revisar
-                          </Badge>
-                        ) : a.scoutedCount >= 2 ? (
-                          <Badge variant="emerald">OK</Badge>
-                        ) : (
-                          <Badge>Incompleto ({a.scoutedCount}/2)</Badge>
-                        )}
                       </td>
                     </tr>
                   ))}

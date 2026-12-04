@@ -86,6 +86,7 @@ function SortablePickRow({
   onTagChange,
   onNoteSave,
   onMove,
+  onOpenQuickPeek,
   allianceMode,
 }: {
   entry: PicklistEntry;
@@ -100,6 +101,7 @@ function SortablePickRow({
   onTagChange: (teamNum: number, tag: PickTag) => void;
   onNoteSave: (teamNum: number, notes: string) => void;
   onMove: (index: number, delta: -1 | 1) => void;
+  onOpenQuickPeek: (teamNum: number) => void;
   allianceMode: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -176,15 +178,16 @@ function SortablePickRow({
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Link
-                href={`/e/${eventCode}/team/${entry.teamNumber}`}
+              <button
+                type="button"
+                onClick={() => onOpenQuickPeek(entry.teamNumber)}
                 className={cn(
-                  'font-mono text-sm font-black text-white hover:text-purple-300',
+                  'font-mono text-sm font-black text-white hover:text-purple-300 cursor-pointer',
                   isDrafted && 'line-through'
                 )}
               >
                 #{entry.teamNumber}
-              </Link>
+              </button>
               {tierLabel && (
                 <span
                   className="rounded px-1.5 py-0.5 text-[10px] font-black"
@@ -310,6 +313,7 @@ function SortablePickRow({
 export default function PicklistWarRoomPage() {
   const {
     eventCode,
+    season,
     payload,
     loading,
     myTeam,
@@ -324,8 +328,10 @@ export default function PicklistWarRoomPage() {
     reorderPicklist,
     seedPicklist,
     resetDrafted,
+    openQuickPeek,
     announce,
   } = useBeyonder();
+  const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
 
   const [allianceMode, setAllianceMode] = useState(false);
   const [poolSearch, setPoolSearch] = useState('');
@@ -448,6 +454,13 @@ export default function PicklistWarRoomPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/e/${eventCode}/simulator${seasonSuffix}`}>
+            <Button variant="secondary" size="sm">
+              <Sparkles className="h-3.5 w-3.5 text-purple-400" aria-hidden="true" />
+              Simulador 2v2
+            </Button>
+          </Link>
+
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#23283D] bg-[#131622] px-2.5 h-8 focus-within:ring-2 focus-within:ring-purple-400">
             <UserCheck className="h-3.5 w-3.5 text-purple-400" aria-hidden="true" />
             <input
@@ -538,6 +551,7 @@ export default function PicklistWarRoomPage() {
                             onTagChange={(teamNum, tag) => upsertPicklist(teamNum, { tag })}
                             onNoteSave={(teamNum, notes) => upsertPicklist(teamNum, { notes })}
                             onMove={handleMove}
+                            onOpenQuickPeek={openQuickPeek}
                           />
                         );
                       })}
@@ -581,12 +595,13 @@ export default function PicklistWarRoomPage() {
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <Link
-                            href={`/e/${eventCode}/team/${t.team}`}
-                            className="font-mono text-xs font-black text-white hover:text-purple-300"
+                          <button
+                            type="button"
+                            onClick={() => openQuickPeek(t.team)}
+                            className="font-mono text-xs font-black text-white hover:text-purple-300 cursor-pointer"
                           >
                             #{t.team}
-                          </Link>
+                          </button>
                           {cls && (
                             <span
                               className="rounded px-1.5 py-0.5 text-[10px] font-black"
