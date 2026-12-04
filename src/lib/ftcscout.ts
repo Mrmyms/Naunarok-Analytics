@@ -1,3 +1,4 @@
+import { unstable_cache } from 'next/cache';
 import type { FtcScoutTeamStats, ScheduleAllianceScores, ScheduleMatch } from '@/lib/types';
 
 const FTCSCOUT_GRAPHQL_URL = 'https://api.ftcscout.org/graphql';
@@ -13,7 +14,18 @@ export interface FtcScoutEventBundle {
   matches: ScheduleMatch[];
 }
 
+interface SerializableFtcScoutBundle {
+  available: boolean;
+  eventCode: string;
+  eventName: string | null;
+  regionCode: string | null;
+  season: number;
+  teamEntries: Array<[number, FtcScoutTeamStats]>;
+  matches: ScheduleMatch[];
+}
+
 const cache = new Map<string, { expiresAt: number; data: FtcScoutEventBundle }>();
+const inFlightFetches = new Map<string, Promise<FtcScoutEventBundle>>();
 
 const EVENT_ANALYTICS_QUERY = `
   query EventAnalytics($season: Int!, $code: String!) {
@@ -182,33 +194,33 @@ function mapAllianceScores(raw: Record<string, any> | null | undefined): Schedul
   };
 }
 
-export async function fetchFtcScoutEventData(
-  eventCode: string,
-  season = 2026,
-  force = false
-): Promise<FtcScoutEventBundle> {
-  const cleanCode = eventCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  const empty: FtcScoutEventBundle = {
+function hydrateBundle(raw: SerializableFtcScoutBundle): FtcScoutEventBundle {
+  return {
+    available: raw.available,
+    eventCode: raw.eventCode,
+    eventName: raw.eventName,
+    regionCode: raw.regionCode,
+    season: raw.season,
+    teams: new Map<number, FtcScoutTeamStats>(raw.teamEntries),
+    matches: raw.matches,
+  };
+}
+
+async function fetchFtcScoutRaw(
+  cleanCode: string,
+  season: number
+): Promise<SerializableFtcScoutBundle> {
+  const empty: SerializableFtcScoutBundle = {
     available: false,
     eventCode: cleanCode,
     eventName: null,
     regionCode: null,
     season,
-    teams: new Map(),
+    teamEntries: [],
     matches: [],
   };
 
-  if (!cleanCode) return empty;
-
-  const cacheKey = `${season}:${cleanCode}`;
-  const cached = cache.get(cacheKey);
-  if (!force && cached && cached.expiresAt > Date.now()) {
-    return cached.data;
-  }
-
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9000);
     const res = await fetch(FTCSCOUT_GRAPHQL_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -217,54 +229,56 @@ export async function fetchFtcScoutEventData(
         variables: { season, code: cleanCode },
       }),
       cache: 'no-store',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(5000),
     });
-    clearTimeout(timer);
 
     if (!res.ok) return empty;
     const json = await res.json();
     const ev = json?.data?.eventByCode;
     if (!ev) return empty;
 
-    const teams = new Map<number, FtcScoutTeamStats>();
+    const teamEntries: Array<[number, FtcScoutTeamStats]> = [];
     for (const row of ev.teams || []) {
       const teamNum = Number(row?.teamNumber);
       if (!Number.isFinite(teamNum) || teamNum <= 0) continue;
       const st = row?.stats || {};
       const qs = row?.team?.quickStats || null;
 
-      teams.set(teamNum, {
-        teamName: String(row?.team?.name || '').trim(),
-        rank: typeof st.rank === 'number' ? st.rank : null,
-        rp: optNum(st.rp),
-        tb1: optNum(st.tb1),
-        wins: Number(st.wins ?? 0) || 0,
-        losses: Number(st.losses ?? 0) || 0,
-        ties: Number(st.ties ?? 0) || 0,
-        dqs: Number(st.dqs ?? 0) || 0,
-        qualMatchesPlayed: Number(st.qualMatchesPlayed ?? 0) || 0,
-        npOpr: optNum(st?.opr?.totalPointsNp),
-        totalOpr: optNum(st?.opr?.totalPoints),
-        autoOpr: optNum(st?.opr?.autoPoints),
-        teleOpr: optNum(st?.opr?.dcPoints),
-        avgNp: optNum(st?.avg?.totalPointsNp),
-        minNp: optNum(st?.min?.totalPointsNp),
-        maxNp: optNum(st?.max?.totalPointsNp),
-        devNp: optNum(st?.dev?.totalPointsNp),
-        quickStats: qs
-          ? {
-              totVal: optNum(qs?.tot?.value),
-              totRank: typeof qs?.tot?.rank === 'number' ? qs.tot.rank : null,
-              autoVal: optNum(qs?.auto?.value),
-              autoRank: typeof qs?.auto?.rank === 'number' ? qs.auto.rank : null,
-              dcVal: optNum(qs?.dc?.value),
-              dcRank: typeof qs?.dc?.rank === 'number' ? qs.dc.rank : null,
-              egVal: optNum(qs?.eg?.value),
-              egRank: typeof qs?.eg?.rank === 'number' ? qs.eg.rank : null,
-              count: typeof qs?.count === 'number' ? qs.count : null,
-            }
-          : undefined,
-      });
+      teamEntries.push([
+        teamNum,
+        {
+          teamName: String(row?.team?.name || '').trim(),
+          rank: typeof st.rank === 'number' ? st.rank : null,
+          rp: optNum(st.rp),
+          tb1: optNum(st.tb1),
+          wins: Number(st.wins ?? 0) || 0,
+          losses: Number(st.losses ?? 0) || 0,
+          ties: Number(st.ties ?? 0) || 0,
+          dqs: Number(st.dqs ?? 0) || 0,
+          qualMatchesPlayed: Number(st.qualMatchesPlayed ?? 0) || 0,
+          npOpr: optNum(st?.opr?.totalPointsNp),
+          totalOpr: optNum(st?.opr?.totalPoints),
+          autoOpr: optNum(st?.opr?.autoPoints),
+          teleOpr: optNum(st?.opr?.dcPoints),
+          avgNp: optNum(st?.avg?.totalPointsNp),
+          minNp: optNum(st?.min?.totalPointsNp),
+          maxNp: optNum(st?.max?.totalPointsNp),
+          devNp: optNum(st?.dev?.totalPointsNp),
+          quickStats: qs
+            ? {
+                totVal: optNum(qs?.tot?.value),
+                totRank: typeof qs?.tot?.rank === 'number' ? qs.tot.rank : null,
+                autoVal: optNum(qs?.auto?.value),
+                autoRank: typeof qs?.auto?.rank === 'number' ? qs.auto.rank : null,
+                dcVal: optNum(qs?.dc?.value),
+                dcRank: typeof qs?.dc?.rank === 'number' ? qs.dc.rank : null,
+                egVal: optNum(qs?.eg?.value),
+                egRank: typeof qs?.eg?.rank === 'number' ? qs.eg.rank : null,
+                count: typeof qs?.count === 'number' ? qs.count : null,
+              }
+            : undefined,
+        },
+      ]);
     }
 
     const matches: ScheduleMatch[] = (ev.matches || []).map((m: Record<string, any>) => ({
@@ -292,19 +306,85 @@ export async function fetchFtcScoutEventData(
         : null,
     }));
 
-    const bundle: FtcScoutEventBundle = {
+    return {
       available: true,
       eventCode: String(ev.code || cleanCode),
       eventName: ev.name ? String(ev.name) : null,
       regionCode: ev.regionCode ? String(ev.regionCode) : null,
       season: Number(ev.season ?? season),
-      teams,
+      teamEntries,
       matches,
     };
-
-    cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, data: bundle });
-    return bundle;
   } catch {
     return empty;
   }
+}
+
+const getCachedFtcScoutRaw = unstable_cache(
+  async (cleanCode: string, season: number) => fetchFtcScoutRaw(cleanCode, season),
+  ['ftcscout-event-v1'],
+  { revalidate: 45 }
+);
+
+export function getCachedFtcScoutEventData(
+  eventCode: string,
+  season = 2026
+): FtcScoutEventBundle | null {
+  const cleanCode = eventCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return null;
+  const cached = cache.get(`${season}:${cleanCode}`);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  return null;
+}
+
+export async function fetchFtcScoutEventData(
+  eventCode: string,
+  season = 2026,
+  force = false
+): Promise<FtcScoutEventBundle> {
+  const cleanCode = eventCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const empty: FtcScoutEventBundle = {
+    available: false,
+    eventCode: cleanCode,
+    eventName: null,
+    regionCode: null,
+    season,
+    teams: new Map(),
+    matches: [],
+  };
+
+  if (!cleanCode) return empty;
+
+  const cacheKey = `${season}:${cleanCode}`;
+  const cached = cache.get(cacheKey);
+  if (!force && cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  if (!force) {
+    const existingFlight = inFlightFetches.get(cacheKey);
+    if (existingFlight) return existingFlight;
+  }
+
+  const run = (async (): Promise<FtcScoutEventBundle> => {
+    try {
+      const raw = force
+        ? await fetchFtcScoutRaw(cleanCode, season)
+        : await getCachedFtcScoutRaw(cleanCode, season);
+      const bundle = hydrateBundle(raw);
+      if (bundle.available) {
+        cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, data: bundle });
+      }
+      return bundle;
+    } finally {
+      inFlightFetches.delete(cacheKey);
+    }
+  })();
+
+  if (!force) {
+    inFlightFetches.set(cacheKey, run);
+  }
+  return run;
 }

@@ -1,68 +1,45 @@
-'use client';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 
-import { Suspense, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+export const dynamic = 'force-dynamic';
 
-const EVENT_STORAGE_KEY = 'ragnarok_analytics_event_v1';
 const DEFAULT_EVENT_CODE = 'MXTLQ';
 
-function RootRedirectInner() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
-  useEffect(() => {
-    let targetEvent = DEFAULT_EVENT_CODE;
-    try {
-      const urlEv = (searchParams.get('event') || '')
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9_-]/g, '');
-      if (urlEv) {
-        targetEvent = urlEv;
-      } else {
-        const saved = localStorage.getItem(EVENT_STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          const code = String(parsed?.event?.code || '')
-            .trim()
-            .toUpperCase()
-            .replace(/[^A-Z0-9_-]/g, '');
-          if (code) targetEvent = code;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    const teamParam = searchParams.get('team');
-    if (teamParam && /^\d+$/.test(teamParam)) {
-      router.replace(`/e/${targetEvent}/team/${teamParam}`);
-      return;
-    }
-
-    router.replace(`/e/${targetEvent}`);
-  }, [router, searchParams]);
-
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#090A0F] text-slate-300 gap-3">
-      <div className="h-9 w-9 rounded-full border-2 border-purple-500/30 border-t-purple-400 animate-spin" />
-      <p className="text-xs font-semibold tracking-wide text-slate-400">
-        Cargando…
-      </p>
-    </div>
-  );
+function sanitizeEvent(raw?: string | null): string {
+  return (raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
 }
 
-export default function RootPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#090A0F] text-slate-400 text-xs">
-          Cargando…
-        </div>
-      }
-    >
-      <RootRedirectInner />
-    </Suspense>
+export default async function RootPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const cookieStore = await cookies();
+
+  const rawEvent = Array.isArray(sp.event) ? sp.event[0] : sp.event;
+  const rawTeam = Array.isArray(sp.team) ? sp.team[0] : sp.team;
+  const rawSeason = Array.isArray(sp.season) ? sp.season[0] : sp.season;
+
+  const urlEvent = sanitizeEvent(rawEvent);
+  const cookieEvent = sanitizeEvent(cookieStore.get('beyonder_last_event')?.value);
+  const targetEvent = urlEvent || cookieEvent || DEFAULT_EVENT_CODE;
+
+  const parsedSeason = parseInt(
+    String(rawSeason || cookieStore.get('beyonder_last_season')?.value || '2026'),
+    10
   );
+  const seasonQs =
+    Number.isFinite(parsedSeason) && parsedSeason >= 2020 && parsedSeason !== 2026
+      ? `?season=${parsedSeason}`
+      : '';
+
+  if (rawTeam && /^\d+$/.test(rawTeam.trim())) {
+    redirect(`/e/${targetEvent}/team/${rawTeam.trim()}${seasonQs}`);
+  }
+
+  redirect(`/e/${targetEvent}${seasonQs}`);
 }

@@ -52,6 +52,7 @@ export interface ToaEventData {
 
 const eventListCache = new Map<string, { expiresAt: number; events: ToaEventSummaryMeta[] }>();
 const eventDataCache = new Map<string, { expiresAt: number; data: ToaEventData }>();
+const inFlightEventFetches = new Map<string, Promise<ToaEventData>>();
 
 export function seasonYearToToaKey(seasonYear = 2026): string {
   const y = Math.floor(seasonYear);
@@ -73,16 +74,28 @@ function emptyToaData(reason?: string): ToaEventData {
   };
 }
 
-async function toaGet<T>(path: string, apiKey: string): Promise<T> {
-  const res = await fetch(`${TOA_BASE_URL}${path}`, {
+async function toaGet<T>(
+  path: string,
+  apiKey: string,
+  options?: { revalidate?: number; force?: boolean; timeoutMs?: number }
+): Promise<T> {
+  const timeoutMs = options?.timeoutMs ?? 4500;
+  const fetchInit: RequestInit & { next?: { revalidate: number } } = {
     headers: {
       'X-TOA-Key': apiKey,
       'X-Application-Origin': 'Naunarok-Beyonder',
       'Content-Type': 'application/json',
     },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(12000),
-  });
+    signal: AbortSignal.timeout(timeoutMs),
+  };
+
+  if (options?.force) {
+    fetchInit.cache = 'no-store';
+  } else {
+    fetchInit.next = { revalidate: options?.revalidate ?? 45 };
+  }
+
+  const res = await fetch(`${TOA_BASE_URL}${path}`, fetchInit);
 
   if (!res.ok) {
     throw new Error(`TOA HTTP ${res.status} en ${path}`);
@@ -97,7 +110,11 @@ async function getSeasonEvents(seasonKey: string, apiKey: string): Promise<ToaEv
     return cached.events;
   }
 
-  const raw = await toaGet<ToaEventSummaryMeta[]>(`/event?season_key=${encodeURIComponent(seasonKey)}`, apiKey);
+  const raw = await toaGet<ToaEventSummaryMeta[]>(
+    `/event?season_key=${encodeURIComponent(seasonKey)}`,
+    apiKey,
+    { revalidate: 3600, timeoutMs: 5000 }
+  );
   const events = Array.isArray(raw) ? raw : [];
   eventListCache.set(seasonKey, { expiresAt: now + EVENT_LIST_TTL_MS, events });
   return events;
@@ -170,9 +187,24 @@ function parseStations(participants: any[]): { red1: number; red2: number; blue1
   return { red1, red2, blue1, blue2 };
 }
 
-export async function fetchToaEventData(
+export function getCachedToaEventData(
   eventCode: string,
   seasonYear = 2026
+): ToaEventData | null {
+  const cleanCode = eventCode.trim().toUpperCase();
+  if (!cleanCode) return null;
+  const seasonKey = seasonYearToToaKey(seasonYear);
+  const cached = eventDataCache.get(`${seasonKey}:${cleanCode}`);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  return null;
+}
+
+export async function fetchToaEventData(
+  eventCode: string,
+  seasonYear = 2026,
+  force = false
 ): Promise<ToaEventData> {
   const apiKey = process.env.TOA_API_KEY?.trim();
   if (!apiKey) {
@@ -188,118 +220,132 @@ export async function fetchToaEventData(
   const cacheKey = `${seasonKey}:${cleanCode}`;
   const now = Date.now();
   const cached = eventDataCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
+  if (!force && cached && cached.expiresAt > now) {
     return cached.data;
   }
 
-  try {
-    const resolved = await resolveToaEventKey(cleanCode, seasonKey, apiKey);
-    if (!resolved) {
-      const miss = emptyToaData(`Evento ${cleanCode} no encontrado en TOA (${seasonKey})`);
-      eventDataCache.set(cacheKey, { expiresAt: now + EVENT_DATA_TTL_MS, data: miss });
-      return miss;
-    }
-
-    const { eventKey, eventName } = resolved;
-    const [rawTeams, rawMatches, rawRankings] = await Promise.all([
-      toaGet<any[]>(`/event/${encodeURIComponent(eventKey)}/teams`, apiKey),
-      toaGet<any[]>(`/event/${encodeURIComponent(eventKey)}/matches`, apiKey),
-      toaGet<any[]>(`/event/${encodeURIComponent(eventKey)}/rankings`, apiKey),
-    ]);
-
-    const teams = new Map<number, { teamNumber: number; name: string }>();
-    for (const row of Array.isArray(rawTeams) ? rawTeams : []) {
-      const teamNum = Number(row.team?.team_number ?? row.team_number ?? row.team_key ?? 0) || 0;
-      if (!teamNum) continue;
-      const name = String(row.team?.team_name_short || row.team_name_short || `Equipo ${teamNum}`).trim();
-      teams.set(teamNum, { teamNumber: teamNum, name });
-    }
-
-    const rankings = new Map<number, ToaTeamOfficial>();
-    for (const r of Array.isArray(rawRankings) ? rawRankings : []) {
-      const teamNum = Number(r.team?.team_number ?? r.team_key ?? 0) || 0;
-      if (!teamNum) continue;
-      const teamName = String(
-        r.team?.team_name_short || teams.get(teamNum)?.name || `Equipo ${teamNum}`
-      ).trim();
-      if (!teams.has(teamNum)) {
-        teams.set(teamNum, { teamNumber: teamNum, name: teamName });
-      }
-      rankings.set(teamNum, {
-        rank: Number(r.rank) || 0,
-        rankChange: Number(r.rank_change) || 0,
-        toaOpr: Math.round((Number(r.opr) || 0) * 100) / 100,
-        toaNpOpr: Math.round((Number(r.np_opr) || 0) * 100) / 100,
-        wins: Number(r.wins) || 0,
-        losses: Number(r.losses) || 0,
-        ties: Number(r.ties) || 0,
-        played: Number(r.played) || 0,
-        rp: Number(r.ranking_points) || 0,
-        tbp: Number(r.tie_breaker_points) || 0,
-        highScore: Number(r.highest_qual_score) || 0,
-        dq: Number(r.disqualified) || 0,
-        teamName,
-      });
-    }
-
-    const matches: ToaEventMatch[] = [];
-    for (const m of Array.isArray(rawMatches) ? rawMatches : []) {
-      const { red1, red2, blue1, blue2 } = parseStations(m.participants || []);
-      const level: 'QUALS' | 'PLAYOFFS' = Number(m.tournament_level) === 1 ? 'QUALS' : 'PLAYOFFS';
-      const matchNum = parseMatchNumber(m.match_name, m.match_key);
-      const rawRed = Number(m.red_score);
-      const rawBlue = Number(m.blue_score);
-      const played = Number.isFinite(rawRed) && Number.isFinite(rawBlue) && rawRed >= 0 && rawBlue >= 0;
-      const redPenalty = Math.max(0, Number(m.red_penalty) || 0);
-      const bluePenalty = Math.max(0, Number(m.blue_penalty) || 0);
-      const rawRedAuto = Number(m.red_auto_score);
-      const rawBlueAuto = Number(m.blue_auto_score);
-      const rawRedTele = Number(m.red_tele_score);
-      const rawBlueTele = Number(m.blue_tele_score);
-
-      matches.push({
-        matchKey: String(m.match_key || ''),
-        matchName: String(m.match_name || `Match ${matchNum}`),
-        level,
-        matchNum,
-        scheduledTime: m.scheduled_time || null,
-        actualStartTime: m.match_start_time || null,
-        played,
-        red1,
-        red2,
-        blue1,
-        blue2,
-        redScore: played ? rawRed : null,
-        blueScore: played ? rawBlue : null,
-        redPenalty,
-        bluePenalty,
-        redNpScore: played ? Math.max(0, rawRed - redPenalty) : null,
-        blueNpScore: played ? Math.max(0, rawBlue - bluePenalty) : null,
-        redAuto: played && Number.isFinite(rawRedAuto) && rawRedAuto >= 0 ? rawRedAuto : null,
-        blueAuto: played && Number.isFinite(rawBlueAuto) && rawBlueAuto >= 0 ? rawBlueAuto : null,
-        redTele: played && Number.isFinite(rawRedTele) && rawRedTele >= 0 ? rawRedTele : null,
-        blueTele: played && Number.isFinite(rawBlueTele) && rawBlueTele >= 0 ? rawBlueTele : null,
-      });
-    }
-
-    matches.sort((a, b) => {
-      if (a.level !== b.level) return a.level === 'QUALS' ? -1 : 1;
-      return a.matchNum - b.matchNum;
-    });
-
-    const data: ToaEventData = {
-      available: true,
-      eventKey,
-      eventName,
-      teams,
-      rankings,
-      matches,
-      updatedAt: new Date().toISOString(),
-    };
-    eventDataCache.set(cacheKey, { expiresAt: now + EVENT_DATA_TTL_MS, data });
-    return data;
-  } catch (err: any) {
-    console.warn(`Error consultando TOA para ${cleanCode}:`, err?.message || err);
-    return emptyToaData(err?.message || 'Error consultando TOA');
+  if (!force) {
+    const existingFlight = inFlightEventFetches.get(cacheKey);
+    if (existingFlight) return existingFlight;
   }
+
+  const run = (async (): Promise<ToaEventData> => {
+    try {
+      const resolved = await resolveToaEventKey(cleanCode, seasonKey, apiKey);
+      if (!resolved) {
+        const miss = emptyToaData(`Evento ${cleanCode} no encontrado en TOA (${seasonKey})`);
+        eventDataCache.set(cacheKey, { expiresAt: Date.now() + EVENT_DATA_TTL_MS, data: miss });
+        return miss;
+      }
+
+      const { eventKey, eventName } = resolved;
+      const [rawTeams, rawMatches, rawRankings] = await Promise.all([
+        toaGet<any[]>(`/event/${encodeURIComponent(eventKey)}/teams`, apiKey, { revalidate: 300, force }),
+        toaGet<any[]>(`/event/${encodeURIComponent(eventKey)}/matches`, apiKey, { revalidate: 45, force }),
+        toaGet<any[]>(`/event/${encodeURIComponent(eventKey)}/rankings`, apiKey, { revalidate: 45, force }),
+      ]);
+
+      const teams = new Map<number, { teamNumber: number; name: string }>();
+      for (const row of Array.isArray(rawTeams) ? rawTeams : []) {
+        const teamNum = Number(row.team?.team_number ?? row.team_number ?? row.team_key ?? 0) || 0;
+        if (!teamNum) continue;
+        const name = String(row.team?.team_name_short || row.team_name_short || `Equipo ${teamNum}`).trim();
+        teams.set(teamNum, { teamNumber: teamNum, name });
+      }
+
+      const rankings = new Map<number, ToaTeamOfficial>();
+      for (const r of Array.isArray(rawRankings) ? rawRankings : []) {
+        const teamNum = Number(r.team?.team_number ?? r.team_key ?? 0) || 0;
+        if (!teamNum) continue;
+        const teamName = String(
+          r.team?.team_name_short || teams.get(teamNum)?.name || `Equipo ${teamNum}`
+        ).trim();
+        if (!teams.has(teamNum)) {
+          teams.set(teamNum, { teamNumber: teamNum, name: teamName });
+        }
+        rankings.set(teamNum, {
+          rank: Number(r.rank) || 0,
+          rankChange: Number(r.rank_change) || 0,
+          toaOpr: Math.round((Number(r.opr) || 0) * 100) / 100,
+          toaNpOpr: Math.round((Number(r.np_opr) || 0) * 100) / 100,
+          wins: Number(r.wins) || 0,
+          losses: Number(r.losses) || 0,
+          ties: Number(r.ties) || 0,
+          played: Number(r.played) || 0,
+          rp: Number(r.ranking_points) || 0,
+          tbp: Number(r.tie_breaker_points) || 0,
+          highScore: Number(r.highest_qual_score) || 0,
+          dq: Number(r.disqualified) || 0,
+          teamName,
+        });
+      }
+
+      const matches: ToaEventMatch[] = [];
+      for (const m of Array.isArray(rawMatches) ? rawMatches : []) {
+        const { red1, red2, blue1, blue2 } = parseStations(m.participants || []);
+        const level: 'QUALS' | 'PLAYOFFS' = Number(m.tournament_level) === 1 ? 'QUALS' : 'PLAYOFFS';
+        const matchNum = parseMatchNumber(m.match_name, m.match_key);
+        const rawRed = Number(m.red_score);
+        const rawBlue = Number(m.blue_score);
+        const played = Number.isFinite(rawRed) && Number.isFinite(rawBlue) && rawRed >= 0 && rawBlue >= 0;
+        const redPenalty = Math.max(0, Number(m.red_penalty) || 0);
+        const bluePenalty = Math.max(0, Number(m.blue_penalty) || 0);
+        const rawRedAuto = Number(m.red_auto_score);
+        const rawBlueAuto = Number(m.blue_auto_score);
+        const rawRedTele = Number(m.red_tele_score);
+        const rawBlueTele = Number(m.blue_tele_score);
+
+        matches.push({
+          matchKey: String(m.match_key || ''),
+          matchName: String(m.match_name || `Match ${matchNum}`),
+          level,
+          matchNum,
+          scheduledTime: m.scheduled_time || null,
+          actualStartTime: m.match_start_time || null,
+          played,
+          red1,
+          red2,
+          blue1,
+          blue2,
+          redScore: played ? rawRed : null,
+          blueScore: played ? rawBlue : null,
+          redPenalty,
+          bluePenalty,
+          redNpScore: played ? Math.max(0, rawRed - redPenalty) : null,
+          blueNpScore: played ? Math.max(0, rawBlue - bluePenalty) : null,
+          redAuto: played && Number.isFinite(rawRedAuto) && rawRedAuto >= 0 ? rawRedAuto : null,
+          blueAuto: played && Number.isFinite(rawBlueAuto) && rawBlueAuto >= 0 ? rawBlueAuto : null,
+          redTele: played && Number.isFinite(rawRedTele) && rawRedTele >= 0 ? rawRedTele : null,
+          blueTele: played && Number.isFinite(rawBlueTele) && rawBlueTele >= 0 ? rawBlueTele : null,
+        });
+      }
+
+      matches.sort((a, b) => {
+        if (a.level !== b.level) return a.level === 'QUALS' ? -1 : 1;
+        return a.matchNum - b.matchNum;
+      });
+
+      const data: ToaEventData = {
+        available: true,
+        eventKey,
+        eventName,
+        teams,
+        rankings,
+        matches,
+        updatedAt: new Date().toISOString(),
+      };
+      eventDataCache.set(cacheKey, { expiresAt: Date.now() + EVENT_DATA_TTL_MS, data });
+      return data;
+    } catch (err: any) {
+      console.warn(`Error consultando TOA para ${cleanCode}:`, err?.message || err);
+      return emptyToaData(err?.message || 'Error consultando TOA');
+    } finally {
+      inFlightEventFetches.delete(cacheKey);
+    }
+  })();
+
+  if (!force) {
+    inFlightEventFetches.set(cacheKey, run);
+  }
+  return run;
 }

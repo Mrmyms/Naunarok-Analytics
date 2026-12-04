@@ -87,7 +87,8 @@ export function EventPickerModal() {
     const clean = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (!clean) return;
     setEventPickerOpen(false);
-    router.push(`/e/${clean}`);
+    const qs = season !== 2026 ? `?season=${season}` : '';
+    router.push(`/e/${clean}${qs}`);
   };
 
   const filteredResults = results.filter((ev) => {

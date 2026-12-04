@@ -1,0 +1,22 @@
+{
+  "name": "THE BEYONDER • Naunarok Analytics",
+  "short_name": "Beyonder",
+  "description": "Centro de mando, rankings FTSee Pro, picklist colaborativo y simulador 2v2 para FTC BIOBUZZ.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090A0F",
+  "theme_color": "#090A0F",
+  "icons": [
+    {
+      "src": "/beyonder-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/nautilus-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

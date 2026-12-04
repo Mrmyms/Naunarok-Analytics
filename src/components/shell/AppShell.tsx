@@ -7,6 +7,7 @@ import {
   Activity,
   Calendar,
   ChevronDown,
+  CloudOff,
   Compass,
   ListChecks,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trophy,
+  UploadCloud,
 } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
 import { CommandPalette } from '@/components/shell/CommandPalette';
@@ -24,9 +26,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
     eventCode,
+    season,
     payload,
     loading,
+    isRevalidating,
+    isOffline,
+    pendingSyncCount,
     refreshAnalytics,
+    flushPicklistQueue,
     myTeam,
     setMyTeam,
     timestoneRefreshing,
@@ -42,25 +49,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [teamDraft, setTeamDraft] = useState(String(myTeam || 4010));
 
   const base = `/e/${eventCode}`;
+  const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
   const navItems = [
-    { href: base, label: 'Comando', mobileLabel: 'Comando', icon: Compass, exact: true },
-    { href: `${base}/rankings`, label: 'Rankings', mobileLabel: 'Stats', icon: Trophy, exact: false },
+    { href: `${base}${seasonSuffix}`, path: base, label: 'Comando', mobileLabel: 'Comando', icon: Compass, exact: true },
+    { href: `${base}/rankings${seasonSuffix}`, path: `${base}/rankings`, label: 'Rankings', mobileLabel: 'Stats', icon: Trophy, exact: false },
     {
-      href: `${base}/matches`,
+      href: `${base}/matches${seasonSuffix}`,
+      path: `${base}/matches`,
       label: 'Matches',
       mobileLabel: 'Matches',
       icon: Calendar,
       exact: false,
       matchPrefix: `${base}/match`,
     },
-    { href: `${base}/picklist`, label: 'Picklist', mobileLabel: 'Picklist', icon: ListChecks, exact: false },
-    { href: `${base}/simulator`, label: 'Simulador', mobileLabel: 'Alianza', icon: Sparkles, exact: false },
+    { href: `${base}/picklist${seasonSuffix}`, path: `${base}/picklist`, label: 'Picklist', mobileLabel: 'Picklist', icon: ListChecks, exact: false },
+    { href: `${base}/simulator${seasonSuffix}`, path: `${base}/simulator`, label: 'Simulador', mobileLabel: 'Alianza', icon: Sparkles, exact: false },
   ];
 
   const isNavActive = (item: (typeof navItems)[number]) => {
-    if (item.exact) return pathname === item.href;
+    if (item.exact) return pathname === item.path;
     if (item.matchPrefix && pathname.startsWith(item.matchPrefix)) return true;
-    return pathname.startsWith(item.href);
+    return pathname.startsWith(item.path);
   };
 
   const ts = payload?.timestone;
@@ -195,7 +204,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
             </button>
 
-            {/* Timestone button (compact on mobile) */}
+            {/* Offline / Pending Sync Pill */}
+            {(isOffline || pendingSyncCount > 0) && (
+              <button
+                type="button"
+                onClick={() => flushPicklistQueue()}
+                title={
+                  isOffline
+                    ? 'Sin conexión — mostrando caché local'
+                    : `${pendingSyncCount} cambios de Picklist pendientes de sincronizar`
+                }
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-bold tabular cursor-pointer transition-colors',
+                  isOffline
+                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                    : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                )}
+              >
+                {isOffline ? (
+                  <CloudOff className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
+                ) : (
+                  <UploadCloud className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">
+                  {isOffline ? 'Offline' : `Sync (${pendingSyncCount})`}
+                </span>
+                {isOffline && pendingSyncCount > 0 && (
+                  <span className="font-mono">({pendingSyncCount})</span>
+                )}
+              </button>
+            )}
+
+            {/* Timestone button */}
             <button
               type="button"
               onClick={() => triggerTimestoneRefresh(false)}
@@ -205,7 +245,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ? `Timestone actualizado: ${new Date(ts.updatedAt).toLocaleString('es-MX')} — Clic para recalcular`
                   : 'Ejecutar simulación Monte Carlo Timestone'
               }
-              className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#23283D] bg-[#131622] px-2.5 text-xs font-semibold text-slate-200 hover:border-[#343B59] hover:bg-[#1A1E2E] disabled:opacity-60 transition-colors cursor-pointer tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#23283D] bg-[#131622] px-2 sm:px-2.5 text-xs font-semibold text-slate-200 hover:border-[#343B59] hover:bg-[#1A1E2E] disabled:opacity-60 transition-colors cursor-pointer tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
             >
               <Activity
                 aria-hidden="true"
@@ -218,7 +258,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       : 'text-amber-300'
                 )}
               />
-              <span>
+              <span className="hidden sm:inline">
                 {timestoneRefreshing
                   ? 'Simulando'
                   : `TS${ts?.ageMinutes !== null && ts?.ageMinutes !== undefined ? ` ${ts.ageMinutes}m` : ''}`}
@@ -230,11 +270,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               aria-label="Actualizar datos"
               onClick={() => refreshAnalytics(true)}
-              disabled={loading}
-              title="Refrescar datos en vivo (Neon + FTCScout + TOA)"
+              disabled={loading || isRevalidating}
+              title={
+                isRevalidating
+                  ? 'Sincronizando datos en segundo plano…'
+                  : 'Refrescar datos en vivo (Neon + FTCScout + TOA)'
+              }
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-purple-500/35 bg-gradient-to-br from-purple-600/25 to-indigo-600/25 text-purple-200 hover:from-purple-600/40 hover:to-indigo-600/40 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
             >
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} aria-hidden="true" />
+              <RefreshCw className={cn('h-3.5 w-3.5', (loading || isRevalidating) && 'animate-spin')} aria-hidden="true" />
             </button>
           </div>
         </div>

@@ -106,7 +106,8 @@ async function queryFTCScout(query: string, variables: Record<string, unknown>) 
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, variables }),
-    cache: 'no-store',
+    next: { revalidate: 60 },
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} al consultar FTCScout`);
   const json = await res.json();
@@ -174,10 +175,17 @@ export async function GET(request: Request) {
             })
           : regionEvents;
 
-        return NextResponse.json({
-          success: true,
-          events: dedupeEvents([...(exactEvent ? [exactEvent] : []), ...filtered]),
-        });
+        return NextResponse.json(
+          {
+            success: true,
+            events: dedupeEvents([...(exactEvent ? [exactEvent] : []), ...filtered]),
+          },
+          {
+            headers: {
+              'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+            },
+          }
+        );
       }
 
       const [globalData, exactEvent, mxData] = await Promise.all([
@@ -198,14 +206,21 @@ export async function GET(request: Request) {
           : Promise.resolve(null),
       ]);
 
-      return NextResponse.json({
-        success: true,
-        events: dedupeEvents([
-          ...(exactEvent ? [exactEvent] : []),
-          ...(mxData?.eventsSearch || []),
-          ...(globalData?.eventsSearch || []),
-        ]),
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          events: dedupeEvents([
+            ...(exactEvent ? [exactEvent] : []),
+            ...(mxData?.eventsSearch || []),
+            ...(globalData?.eventsSearch || []),
+          ]),
+        },
+        {
+          headers: {
+            'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          },
+        }
+      );
     }
 
     const code = (searchParams.get('code') || '').trim().toUpperCase();
@@ -221,7 +236,82 @@ export async function GET(request: Request) {
     }
 
     if (ftcScoutData?.eventByCode && (ftcScoutData.eventByCode.matches?.length || 0) > 0) {
-      return NextResponse.json({
+      return NextResponse.json(
+        {
+          success: true,
+          source: 'ftcscout',
+          event: {
+            code: ftcScoutData.eventByCode.code,
+            name: ftcScoutData.eventByCode.name,
+            season: ftcScoutData.eventByCode.season,
+            timezone: ftcScoutData.eventByCode.timezone || null,
+            hasMatches: Boolean(ftcScoutData.eventByCode.hasMatches),
+          },
+          teams: (ftcScoutData.eventByCode.teams || [])
+            .map((t: any) => ({
+              teamNumber: Number(t.teamNumber) || 0,
+              name: String(t.team?.name || `Equipo ${t.teamNumber}`).trim(),
+            }))
+            .filter((t: any) => t.teamNumber > 0),
+          matches: ftcScoutData.eventByCode.matches || [],
+        },
+        {
+          headers: {
+            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+          },
+        }
+      );
+    }
+
+    const toaData = await fetchToaEventData(code, season);
+    if (toaData.available && (toaData.matches.length > 0 || toaData.teams.size > 0)) {
+      return NextResponse.json(
+        {
+          success: true,
+          source: 'toa',
+          event: {
+            code,
+            name: toaData.eventName || ftcScoutData?.eventByCode?.name || code,
+            season,
+            timezone: ftcScoutData?.eventByCode?.timezone || null,
+            hasMatches: toaData.matches.length > 0,
+          },
+          teams: Array.from(toaData.teams.values()).sort((a, b) => a.teamNumber - b.teamNumber),
+          matches: toaData.matches.map((m, idx) => ({
+            id: idx + 1,
+            matchNum: m.matchNum,
+            tournamentLevel: m.level === 'QUALS' ? 'Quals' : 'Playoffs',
+            hasBeenPlayed: m.played,
+            scheduledStartTime: m.scheduledTime,
+            actualStartTime: m.actualStartTime,
+            description: m.matchName,
+            teams: [
+              ...(m.red1 > 0 ? [{ teamNumber: m.red1, alliance: 'Red', station: 'One' }] : []),
+              ...(m.red2 > 0 ? [{ teamNumber: m.red2, alliance: 'Red', station: 'Two' }] : []),
+              ...(m.blue1 > 0 ? [{ teamNumber: m.blue1, alliance: 'Blue', station: 'One' }] : []),
+              ...(m.blue2 > 0 ? [{ teamNumber: m.blue2, alliance: 'Blue', station: 'Two' }] : []),
+            ],
+            scores: m.played
+              ? {
+                  red: { totalPoints: m.redScore, totalPointsNp: m.redNpScore },
+                  blue: { totalPoints: m.blueScore, totalPointsNp: m.blueNpScore },
+                }
+              : null,
+          })),
+        },
+        {
+          headers: {
+            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+          },
+        }
+      );
+    }
+
+    if (!ftcScoutData?.eventByCode) {
+      return NextResponse.json({ success: false, error: `Evento ${code} no encontrado` }, { status: 404 });
+    }
+    return NextResponse.json(
+      {
         success: true,
         source: 'ftcscout',
         event: {
@@ -238,67 +328,13 @@ export async function GET(request: Request) {
           }))
           .filter((t: any) => t.teamNumber > 0),
         matches: ftcScoutData.eventByCode.matches || [],
-      });
-    }
-
-    const toaData = await fetchToaEventData(code, season);
-    if (toaData.available && (toaData.matches.length > 0 || toaData.teams.size > 0)) {
-      return NextResponse.json({
-        success: true,
-        source: 'toa',
-        event: {
-          code,
-          name: toaData.eventName || ftcScoutData?.eventByCode?.name || code,
-          season,
-          timezone: ftcScoutData?.eventByCode?.timezone || null,
-          hasMatches: toaData.matches.length > 0,
-        },
-        teams: Array.from(toaData.teams.values()).sort((a, b) => a.teamNumber - b.teamNumber),
-        matches: toaData.matches.map((m, idx) => ({
-          id: idx + 1,
-          matchNum: m.matchNum,
-          tournamentLevel: m.level === 'QUALS' ? 'Quals' : 'Playoffs',
-          hasBeenPlayed: m.played,
-          scheduledStartTime: m.scheduledTime,
-          actualStartTime: m.actualStartTime,
-          description: m.matchName,
-          teams: [
-            ...(m.red1 > 0 ? [{ teamNumber: m.red1, alliance: 'Red', station: 'One' }] : []),
-            ...(m.red2 > 0 ? [{ teamNumber: m.red2, alliance: 'Red', station: 'Two' }] : []),
-            ...(m.blue1 > 0 ? [{ teamNumber: m.blue1, alliance: 'Blue', station: 'One' }] : []),
-            ...(m.blue2 > 0 ? [{ teamNumber: m.blue2, alliance: 'Blue', station: 'Two' }] : []),
-          ],
-          scores: m.played
-            ? {
-                red: { totalPoints: m.redScore, totalPointsNp: m.redNpScore },
-                blue: { totalPoints: m.blueScore, totalPointsNp: m.blueNpScore },
-              }
-            : null,
-        })),
-      });
-    }
-
-    if (!ftcScoutData?.eventByCode) {
-      return NextResponse.json({ success: false, error: `Evento ${code} no encontrado` }, { status: 404 });
-    }
-    return NextResponse.json({
-      success: true,
-      source: 'ftcscout',
-      event: {
-        code: ftcScoutData.eventByCode.code,
-        name: ftcScoutData.eventByCode.name,
-        season: ftcScoutData.eventByCode.season,
-        timezone: ftcScoutData.eventByCode.timezone || null,
-        hasMatches: Boolean(ftcScoutData.eventByCode.hasMatches),
       },
-      teams: (ftcScoutData.eventByCode.teams || [])
-        .map((t: any) => ({
-          teamNumber: Number(t.teamNumber) || 0,
-          name: String(t.team?.name || `Equipo ${t.teamNumber}`).trim(),
-        }))
-        .filter((t: any) => t.teamNumber > 0),
-      matches: ftcScoutData.eventByCode.matches || [],
-    });
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+        },
+      }
+    );
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Error FTCScout' }, { status: 500 });
   }

@@ -64,179 +64,182 @@ export async function ensureAnalyticsSchema(): Promise<void> {
   schemaPromise = (async () => {
     const sql = getSql();
 
-    await sql`
-      CREATE TABLE IF NOT EXISTS match_scouting (
-        id BIGSERIAL PRIMARY KEY,
-        queue_id TEXT UNIQUE,
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL DEFAULT '',
-        event_name TEXT NOT NULL DEFAULT '',
-        match_level TEXT NOT NULL DEFAULT 'Quals',
-        match_number INTEGER NOT NULL DEFAULT 0,
-        team_number INTEGER NOT NULL DEFAULT 0,
-        alliance TEXT NOT NULL DEFAULT 'AZUL',
-        scouter TEXT NOT NULL DEFAULT 'Scouter 4010',
-        start_pos TEXT NOT NULL DEFAULT 'Sin pos.',
-        robot_status TEXT NOT NULL DEFAULT '100% Operativo',
-        minor_fouls INTEGER NOT NULL DEFAULT 0,
-        major_fouls INTEGER NOT NULL DEFAULT 0,
-        card_status TEXT NOT NULL DEFAULT 'Ninguna',
-        driver_rating INTEGER NOT NULL DEFAULT 3,
-        notes TEXT NOT NULL DEFAULT '',
-        auto_pts INTEGER NOT NULL DEFAULT 0,
-        teleop_pts INTEGER NOT NULL DEFAULT 0,
-        foul_pts INTEGER NOT NULL DEFAULT 0,
-        net_pts INTEGER NOT NULL DEFAULT 0,
-        metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
-        captured_at TEXT NOT NULL DEFAULT '',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
+    await Promise.all([
+      sql`
+        CREATE TABLE IF NOT EXISTS match_scouting (
+          id BIGSERIAL PRIMARY KEY,
+          queue_id TEXT UNIQUE,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL DEFAULT '',
+          event_name TEXT NOT NULL DEFAULT '',
+          match_level TEXT NOT NULL DEFAULT 'Quals',
+          match_number INTEGER NOT NULL DEFAULT 0,
+          team_number INTEGER NOT NULL DEFAULT 0,
+          alliance TEXT NOT NULL DEFAULT 'AZUL',
+          scouter TEXT NOT NULL DEFAULT 'Scouter 4010',
+          start_pos TEXT NOT NULL DEFAULT 'Sin pos.',
+          robot_status TEXT NOT NULL DEFAULT '100% Operativo',
+          minor_fouls INTEGER NOT NULL DEFAULT 0,
+          major_fouls INTEGER NOT NULL DEFAULT 0,
+          card_status TEXT NOT NULL DEFAULT 'Ninguna',
+          driver_rating INTEGER NOT NULL DEFAULT 3,
+          notes TEXT NOT NULL DEFAULT '',
+          auto_pts INTEGER NOT NULL DEFAULT 0,
+          teleop_pts INTEGER NOT NULL DEFAULT 0,
+          foul_pts INTEGER NOT NULL DEFAULT 0,
+          net_pts INTEGER NOT NULL DEFAULT 0,
+          metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+          captured_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `,
+      sql`
+        CREATE TABLE IF NOT EXISTS pit_scouting (
+          id BIGSERIAL PRIMARY KEY,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL DEFAULT '',
+          team_number INTEGER NOT NULL,
+          team_name TEXT NOT NULL DEFAULT '',
+          scouter TEXT NOT NULL DEFAULT 'Scouter 4010',
+          chassis_type TEXT NOT NULL DEFAULT '',
+          weight_lb NUMERIC(8, 2),
+          driver_hours TEXT NOT NULL DEFAULT '',
+          preferred_role TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          specs JSONB NOT NULL DEFAULT '{}'::jsonb,
+          photo_ids TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+          captured_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `,
+      sql`
+        CREATE TABLE IF NOT EXISTS pit_photos (
+          photo_id TEXT PRIMARY KEY,
+          pit_entry_id BIGINT REFERENCES pit_scouting(id) ON DELETE SET NULL,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL DEFAULT '',
+          team_number INTEGER NOT NULL DEFAULT 0,
+          file_name TEXT NOT NULL DEFAULT 'photo.jpg',
+          mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+          caption TEXT NOT NULL DEFAULT '',
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          blob_url TEXT,
+          image_data BYTEA,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `,
+      sql`
+        CREATE TABLE IF NOT EXISTS timestone_rankings (
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          team_number INTEGER NOT NULL,
+          rank_epa INTEGER NOT NULL DEFAULT 0,
+          team_name TEXT NOT NULL DEFAULT '',
+          matches INTEGER NOT NULL DEFAULT 0,
+          epa DOUBLE PRECISION NOT NULL DEFAULT 0,
+          epa_operational DOUBLE PRECISION NOT NULL DEFAULT 0,
+          score_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          auto_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          tele_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          end_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          fouls_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          tips_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          can_top_nectar BOOLEAN NOT NULL DEFAULT FALSE,
+          flores_top DOUBLE PRECISION NOT NULL DEFAULT 0,
+          piezas_flor DOUBLE PRECISION NOT NULL DEFAULT 0,
+          reliability_pct DOUBLE PRECISION NOT NULL DEFAULT 100,
+          excluded_old_failures INTEGER NOT NULL DEFAULT 0,
+          pos_estimada TEXT NOT NULL DEFAULT 'NONE',
+          opr DOUBLE PRECISION,
+          dpr DOUBLE PRECISION,
+          ccwm DOUBLE PRECISION,
+          rank_off INTEGER,
+          rank_def INTEGER,
+          rank_comb_avg DOUBLE PRECISION,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (program, season, event_code, team_number)
+        )
+      `,
+      sql`
+        CREATE TABLE IF NOT EXISTS timestone_match_sims (
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          match_level TEXT NOT NULL DEFAULT 'Quals',
+          match_number INTEGER NOT NULL,
+          jugado BOOLEAN NOT NULL DEFAULT FALSE,
+          red1 INTEGER NOT NULL DEFAULT 0,
+          red2 INTEGER NOT NULL DEFAULT 0,
+          blue1 INTEGER NOT NULL DEFAULT 0,
+          blue2 INTEGER NOT NULL DEFAULT 0,
+          red_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          blue_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          red_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
+          blue_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
+          tie_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+          ganador_est TEXT NOT NULL DEFAULT 'EMPATE',
+          red_flores_tap DOUBLE PRECISION NOT NULL DEFAULT 0,
+          blue_flores_tap DOUBLE PRECISION NOT NULL DEFAULT 0,
+          red_auto_conflict BOOLEAN NOT NULL DEFAULT FALSE,
+          blue_auto_conflict BOOLEAN NOT NULL DEFAULT FALSE,
+          red_rps_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          blue_rps_est DOUBLE PRECISION NOT NULL DEFAULT 0,
+          red_real DOUBLE PRECISION,
+          blue_real DOUBLE PRECISION,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (program, season, event_code, match_level, match_number)
+        )
+      `,
+      sql`
+        CREATE TABLE IF NOT EXISTS timestone_standings (
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          team_number INTEGER NOT NULL,
+          rank_proyectado INTEGER NOT NULL DEFAULT 0,
+          team_name TEXT NOT NULL DEFAULT '',
+          pj_jugados INTEGER NOT NULL DEFAULT 0,
+          pj_restantes INTEGER NOT NULL DEFAULT 0,
+          pj_sim INTEGER NOT NULL DEFAULT 0,
+          rps_reales DOUBLE PRECISION NOT NULL DEFAULT 0,
+          rps_totales DOUBLE PRECISION NOT NULL DEFAULT 0,
+          rp_promedio DOUBLE PRECISION NOT NULL DEFAULT 0,
+          score_acumulado DOUBLE PRECISION NOT NULL DEFAULT 0,
+          score_promedio DOUBLE PRECISION NOT NULL DEFAULT 0,
+          rank_min INTEGER NOT NULL DEFAULT 0,
+          rank_max INTEGER NOT NULL DEFAULT 0,
+          prob_top4_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (program, season, event_code, team_number)
+        )
+      `,
+      sql`
+        CREATE TABLE IF NOT EXISTS picklist_entries (
+          id BIGSERIAL PRIMARY KEY,
+          program TEXT NOT NULL DEFAULT 'FTC',
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          team_number INTEGER NOT NULL,
+          tag TEXT NOT NULL DEFAULT 'none',
+          rank_order INTEGER NOT NULL DEFAULT 9999,
+          notes TEXT NOT NULL DEFAULT '',
+          updated_by TEXT NOT NULL DEFAULT 'Equipo',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (program, season, event_code, team_number)
+        )
+      `,
+    ]);
 
-    await sql`
-      CREATE TABLE IF NOT EXISTS pit_scouting (
-        id BIGSERIAL PRIMARY KEY,
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL DEFAULT '',
-        team_number INTEGER NOT NULL,
-        team_name TEXT NOT NULL DEFAULT '',
-        scouter TEXT NOT NULL DEFAULT 'Scouter 4010',
-        chassis_type TEXT NOT NULL DEFAULT '',
-        weight_lb NUMERIC(8, 2),
-        driver_hours TEXT NOT NULL DEFAULT '',
-        preferred_role TEXT NOT NULL DEFAULT '',
-        notes TEXT NOT NULL DEFAULT '',
-        specs JSONB NOT NULL DEFAULT '{}'::jsonb,
-        photo_ids TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
-        captured_at TEXT NOT NULL DEFAULT '',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
-
-    await sql`
-      CREATE TABLE IF NOT EXISTS pit_photos (
-        photo_id TEXT PRIMARY KEY,
-        pit_entry_id BIGINT REFERENCES pit_scouting(id) ON DELETE SET NULL,
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL DEFAULT '',
-        team_number INTEGER NOT NULL DEFAULT 0,
-        file_name TEXT NOT NULL DEFAULT 'photo.jpg',
-        mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
-        caption TEXT NOT NULL DEFAULT '',
-        size_bytes INTEGER NOT NULL DEFAULT 0,
-        blob_url TEXT,
-        image_data BYTEA,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
-
-    await sql`
-      CREATE TABLE IF NOT EXISTS timestone_rankings (
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL,
-        team_number INTEGER NOT NULL,
-        rank_epa INTEGER NOT NULL DEFAULT 0,
-        team_name TEXT NOT NULL DEFAULT '',
-        matches INTEGER NOT NULL DEFAULT 0,
-        epa DOUBLE PRECISION NOT NULL DEFAULT 0,
-        epa_operational DOUBLE PRECISION NOT NULL DEFAULT 0,
-        score_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        auto_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        tele_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        end_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        fouls_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        tips_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        can_top_nectar BOOLEAN NOT NULL DEFAULT FALSE,
-        flores_top DOUBLE PRECISION NOT NULL DEFAULT 0,
-        piezas_flor DOUBLE PRECISION NOT NULL DEFAULT 0,
-        reliability_pct DOUBLE PRECISION NOT NULL DEFAULT 100,
-        excluded_old_failures INTEGER NOT NULL DEFAULT 0,
-        pos_estimada TEXT NOT NULL DEFAULT 'NONE',
-        opr DOUBLE PRECISION,
-        dpr DOUBLE PRECISION,
-        ccwm DOUBLE PRECISION,
-        rank_off INTEGER,
-        rank_def INTEGER,
-        rank_comb_avg DOUBLE PRECISION,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (program, season, event_code, team_number)
-      )
-    `;
-
-    await sql`
-      CREATE TABLE IF NOT EXISTS timestone_match_sims (
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL,
-        match_level TEXT NOT NULL DEFAULT 'Quals',
-        match_number INTEGER NOT NULL,
-        jugado BOOLEAN NOT NULL DEFAULT FALSE,
-        red1 INTEGER NOT NULL DEFAULT 0,
-        red2 INTEGER NOT NULL DEFAULT 0,
-        blue1 INTEGER NOT NULL DEFAULT 0,
-        blue2 INTEGER NOT NULL DEFAULT 0,
-        red_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        blue_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        red_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
-        blue_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
-        tie_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
-        ganador_est TEXT NOT NULL DEFAULT 'EMPATE',
-        red_flores_tap DOUBLE PRECISION NOT NULL DEFAULT 0,
-        blue_flores_tap DOUBLE PRECISION NOT NULL DEFAULT 0,
-        red_auto_conflict BOOLEAN NOT NULL DEFAULT FALSE,
-        blue_auto_conflict BOOLEAN NOT NULL DEFAULT FALSE,
-        red_rps_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        blue_rps_est DOUBLE PRECISION NOT NULL DEFAULT 0,
-        red_real DOUBLE PRECISION,
-        blue_real DOUBLE PRECISION,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (program, season, event_code, match_level, match_number)
-      )
-    `;
-
-    await sql`
-      CREATE TABLE IF NOT EXISTS timestone_standings (
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL,
-        team_number INTEGER NOT NULL,
-        rank_proyectado INTEGER NOT NULL DEFAULT 0,
-        team_name TEXT NOT NULL DEFAULT '',
-        pj_jugados INTEGER NOT NULL DEFAULT 0,
-        pj_restantes INTEGER NOT NULL DEFAULT 0,
-        pj_sim INTEGER NOT NULL DEFAULT 0,
-        rps_reales DOUBLE PRECISION NOT NULL DEFAULT 0,
-        rps_totales DOUBLE PRECISION NOT NULL DEFAULT 0,
-        rp_promedio DOUBLE PRECISION NOT NULL DEFAULT 0,
-        score_acumulado DOUBLE PRECISION NOT NULL DEFAULT 0,
-        score_promedio DOUBLE PRECISION NOT NULL DEFAULT 0,
-        rank_min INTEGER NOT NULL DEFAULT 0,
-        rank_max INTEGER NOT NULL DEFAULT 0,
-        prob_top4_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (program, season, event_code, team_number)
-      )
-    `;
-
-    await sql`
-      CREATE TABLE IF NOT EXISTS picklist_entries (
-        id BIGSERIAL PRIMARY KEY,
-        program TEXT NOT NULL DEFAULT 'FTC',
-        season INTEGER NOT NULL DEFAULT 2026,
-        event_code TEXT NOT NULL,
-        team_number INTEGER NOT NULL,
-        tag TEXT NOT NULL DEFAULT 'none',
-        rank_order INTEGER NOT NULL DEFAULT 9999,
-        notes TEXT NOT NULL DEFAULT '',
-        updated_by TEXT NOT NULL DEFAULT 'Equipo',
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE (program, season, event_code, team_number)
-      )
-    `;
+    await Promise.all([
+      sql`CREATE INDEX IF NOT EXISTS idx_match_scouting_lookup ON match_scouting (program, season, event_code)`,
+      sql`CREATE INDEX IF NOT EXISTS idx_pit_scouting_lookup ON pit_scouting (program, season, event_code)`,
+      sql`CREATE INDEX IF NOT EXISTS idx_pit_photos_lookup ON pit_photos (program, season, event_code)`,
+      sql`CREATE INDEX IF NOT EXISTS idx_picklist_entries_lookup ON picklist_entries (program, season, event_code)`,
+    ]);
 
     schemaReady = true;
   })().catch((err) => {
@@ -245,6 +248,20 @@ export async function ensureAnalyticsSchema(): Promise<void> {
   });
 
   return schemaPromise;
+}
+
+async function withSchemaFallback<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err: any) {
+    const code = String(err?.code ?? '');
+    const msg = String(err?.message ?? '');
+    if (code === '42P01' || msg.includes('does not exist')) {
+      await ensureAnalyticsSchema();
+      return await fn();
+    }
+    throw err;
+  }
 }
 
 function toNum(v: unknown, fallback = 0): number {
@@ -296,31 +313,45 @@ function splitStrArray(val: unknown): string[] {
     .filter(Boolean);
 }
 
+const EVENTS_CACHE_TTL_MS = 60_000;
+const availableEventsCache = new Map<string, { expiresAt: number; events: string[] }>();
+
 export async function listAvailableEvents(
   program: ProgramType = 'FTC',
-  season = 2026
+  season = 2026,
+  force = false
 ): Promise<string[]> {
-  await ensureAnalyticsSchema();
-  const sql = getSql();
+  const cacheKey = `${program}:${season}`;
+  const now = Date.now();
+  const cached = availableEventsCache.get(cacheKey);
+  if (!force && cached && cached.expiresAt > now) {
+    return cached.events;
+  }
 
-  const rows = await sql`
-    SELECT DISTINCT event_code FROM (
-      SELECT event_code FROM match_scouting WHERE program = ${program} AND season = ${season} AND event_code <> ''
-      UNION
-      SELECT event_code FROM pit_scouting WHERE program = ${program} AND season = ${season} AND event_code <> ''
-      UNION
-      SELECT event_code FROM timestone_rankings WHERE program = ${program} AND season = ${season} AND event_code <> ''
-      UNION
-      SELECT event_code FROM timestone_match_sims WHERE program = ${program} AND season = ${season} AND event_code <> ''
-      UNION
-      SELECT event_code FROM timestone_standings WHERE program = ${program} AND season = ${season} AND event_code <> ''
-    ) ev
-    ORDER BY event_code ASC
-  `;
+  return withSchemaFallback(async () => {
+    const sql = getSql();
 
-  return rows
-    .map((r) => normalizeEventCode(String(r.event_code ?? '')))
-    .filter(Boolean);
+    const rows = await sql`
+      SELECT DISTINCT event_code FROM (
+        SELECT event_code FROM match_scouting WHERE program = ${program} AND season = ${season} AND event_code <> ''
+        UNION
+        SELECT event_code FROM pit_scouting WHERE program = ${program} AND season = ${season} AND event_code <> ''
+        UNION
+        SELECT event_code FROM timestone_rankings WHERE program = ${program} AND season = ${season} AND event_code <> ''
+        UNION
+        SELECT event_code FROM timestone_match_sims WHERE program = ${program} AND season = ${season} AND event_code <> ''
+        UNION
+        SELECT event_code FROM timestone_standings WHERE program = ${program} AND season = ${season} AND event_code <> ''
+      ) ev
+      ORDER BY event_code ASC
+    `;
+
+    const events = rows
+      .map((r) => normalizeEventCode(String(r.event_code ?? '')))
+      .filter(Boolean);
+    availableEventsCache.set(cacheKey, { expiresAt: now + EVENTS_CACHE_TTL_MS, events });
+    return events;
+  });
 }
 
 export async function fetchMatchScoutingFromDb(
@@ -328,18 +359,19 @@ export async function fetchMatchScoutingFromDb(
   program: ProgramType = 'FTC',
   season = 2026
 ): Promise<MatchRecord[]> {
-  await ensureAnalyticsSchema();
-  const sql = getSql();
   const normEvent = normalizeEventCode(eventCode);
 
-  const rows = await sql`
-    SELECT *
-    FROM match_scouting
-    WHERE program = ${program}
-      AND season = ${season}
-      AND event_code = ${normEvent}
-    ORDER BY match_number ASC, created_at ASC, id ASC
-  `;
+  const rows = await withSchemaFallback(async () => {
+    const sql = getSql();
+    return await sql`
+      SELECT *
+      FROM match_scouting
+      WHERE program = ${program}
+        AND season = ${season}
+        AND event_code = ${normEvent}
+      ORDER BY match_number ASC, created_at ASC, id ASC
+    `;
+  });
 
   return rows
     .map((row: Record<string, any>, idx: number): MatchRecord | null => {
@@ -404,42 +436,43 @@ export async function fetchTimestoneFromDb(
   standings: TimestoneStandingRow[];
   updatedAt: string | null;
 }> {
-  await ensureAnalyticsSchema();
-  const sql = getSql();
   const normEvent = normalizeEventCode(eventCode);
 
   if (!normEvent) {
     return { teams: [], matches: [], standings: [], updatedAt: null };
   }
 
-  const [rankRows, matchRows, standRows] = await Promise.all([
-    sql`
-      SELECT *
-      FROM timestone_rankings
-      WHERE program = ${program} AND season = ${season} AND event_code = ${normEvent}
-      ORDER BY rank_epa ASC, team_number ASC
-    `,
-    sql`
-      SELECT *
-      FROM timestone_match_sims
-      WHERE program = ${program} AND season = ${season} AND event_code = ${normEvent}
-      ORDER BY
-        CASE UPPER(match_level)
-          WHEN 'QUALS' THEN 0
-          WHEN 'SEMIS' THEN 1
-          WHEN 'DOUBLEELIM' THEN 2
-          WHEN 'FINALS' THEN 3
-          ELSE 9
-        END,
-        match_number ASC
-    `,
-    sql`
-      SELECT *
-      FROM timestone_standings
-      WHERE program = ${program} AND season = ${season} AND event_code = ${normEvent}
-      ORDER BY rank_proyectado ASC, team_number ASC
-    `,
-  ]);
+  const [rankRows, matchRows, standRows] = await withSchemaFallback(async () => {
+    const sql = getSql();
+    return await Promise.all([
+      sql`
+        SELECT *
+        FROM timestone_rankings
+        WHERE program = ${program} AND season = ${season} AND event_code = ${normEvent}
+        ORDER BY rank_epa ASC, team_number ASC
+      `,
+      sql`
+        SELECT *
+        FROM timestone_match_sims
+        WHERE program = ${program} AND season = ${season} AND event_code = ${normEvent}
+        ORDER BY
+          CASE UPPER(match_level)
+            WHEN 'QUALS' THEN 0
+            WHEN 'SEMIS' THEN 1
+            WHEN 'DOUBLEELIM' THEN 2
+            WHEN 'FINALS' THEN 3
+            ELSE 9
+          END,
+          match_number ASC
+      `,
+      sql`
+        SELECT *
+        FROM timestone_standings
+        WHERE program = ${program} AND season = ${season} AND event_code = ${normEvent}
+        ORDER BY rank_proyectado ASC, team_number ASC
+      `,
+    ]);
+  });
 
   let latestMs: number | null = null;
   const trackUpdatedAt = (rawTs: unknown) => {
@@ -541,28 +574,29 @@ export async function fetchPitProfilesFromDb(
   program: ProgramType = 'FTC',
   season = 2026
 ): Promise<Map<number, PitProfile>> {
-  await ensureAnalyticsSchema();
-  const sql = getSql();
   const normEvent = normalizeEventCode(eventCode);
 
-  const [pitRows, photoRows] = await Promise.all([
-    sql`
-      SELECT *
-      FROM pit_scouting
-      WHERE program = ${program}
-        AND season = ${season}
-        AND event_code = ${normEvent}
-      ORDER BY created_at ASC, id ASC
-    `,
-    sql`
-      SELECT photo_id, event_code, team_number, file_name, mime_type, caption, size_bytes, created_at
-      FROM pit_photos
-      WHERE program = ${program}
-        AND season = ${season}
-        AND (event_code = ${normEvent} OR event_code = '')
-      ORDER BY created_at ASC
-    `,
-  ]);
+  const [pitRows, photoRows] = await withSchemaFallback(async () => {
+    const sql = getSql();
+    return await Promise.all([
+      sql`
+        SELECT *
+        FROM pit_scouting
+        WHERE program = ${program}
+          AND season = ${season}
+          AND event_code = ${normEvent}
+        ORDER BY created_at ASC, id ASC
+      `,
+      sql`
+        SELECT photo_id, event_code, team_number, file_name, mime_type, caption, size_bytes, created_at
+        FROM pit_photos
+        WHERE program = ${program}
+          AND season = ${season}
+          AND (event_code = ${normEvent} OR event_code = '')
+        ORDER BY created_at ASC
+      `,
+    ]);
+  });
 
   const photoMetaById = new Map<string, PitPhotoMeta>();
   const photosByTeam = new Map<number, PitPhotoMeta[]>();
@@ -659,20 +693,20 @@ export async function fetchPitPhotoByIdFromDb(photoId: string): Promise<{
   const cleanId = photoId.trim();
   if (!cleanId) return null;
 
-  await ensureAnalyticsSchema();
-  const sql = getSql();
-
-  const rows = await sql`
-    SELECT
-      photo_id,
-      file_name,
-      mime_type,
-      blob_url,
-      encode(image_data, 'base64') AS image_base64
-    FROM pit_photos
-    WHERE photo_id = ${cleanId}
-    LIMIT 1
-  `;
+  const rows = await withSchemaFallback(async () => {
+    const sql = getSql();
+    return await sql`
+      SELECT
+        photo_id,
+        file_name,
+        mime_type,
+        blob_url,
+        encode(image_data, 'base64') AS image_base64
+      FROM pit_photos
+      WHERE photo_id = ${cleanId}
+      LIMIT 1
+    `;
+  });
 
   const row = rows[0] as Record<string, any> | undefined;
   if (!row) return null;
@@ -703,24 +737,24 @@ export async function fetchPicklistFromDb(
   const normEvent = normalizeEventCode(eventCode);
   if (!normEvent) return [];
 
-  await ensureAnalyticsSchema();
-  const sql = getSql();
-
-  const rows = await sql`
-    SELECT
-      event_code,
-      team_number,
-      tag,
-      rank_order,
-      notes,
-      updated_by,
-      updated_at
-    FROM picklist_entries
-    WHERE program = ${program}
-      AND season = ${season}
-      AND event_code = ${normEvent}
-    ORDER BY rank_order ASC, updated_at ASC
-  `;
+  const rows = await withSchemaFallback(async () => {
+    const sql = getSql();
+    return await sql`
+      SELECT
+        event_code,
+        team_number,
+        tag,
+        rank_order,
+        notes,
+        updated_by,
+        updated_at
+      FROM picklist_entries
+      WHERE program = ${program}
+        AND season = ${season}
+        AND event_code = ${normEvent}
+      ORDER BY rank_order ASC, updated_at ASC
+    `;
+  });
 
   return (rows as Record<string, any>[]).map((r) => ({
     eventCode: String(r.event_code),

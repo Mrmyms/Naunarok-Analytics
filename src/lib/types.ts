@@ -338,6 +338,14 @@ export interface ToaPayloadSummary {
 export interface AnalyticsPayload {
   success: boolean;
   eventCode?: string;
+  season?: number;
+  partial?: boolean;
+  timingMs?: {
+    total: number;
+    db: number;
+    toa: number;
+    ftcScout: number;
+  };
   scoutingSheet?: string;
   updatedAt: string;
   matchesCount: number;
