@@ -123,7 +123,7 @@ export default function MatchesPage() {
                 key={m.key}
                 className={cn(
                   'py-2 px-3 sm:px-3.5 cv-row transition-colors hover:border-[#343B59]',
-                  isMine && 'border-purple-500/45 bg-purple-500/5'
+                  isMine && 'border-sky-500/35 bg-[#0E1018]/88'
                 )}
               >
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -136,7 +136,7 @@ export default function MatchesPage() {
                       >
                         {m.isQual ? `Q${m.matchNum}` : `${m.level} #${m.matchNum}`}
                       </Link>
-                      {isMine && <Badge variant="purple">#{myTeam}</Badge>}
+                      {isMine && <Badge variant="default">#{myTeam}</Badge>}
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -166,7 +166,7 @@ export default function MatchesPage() {
                           className={cn(
                             'rounded-md border px-2 py-1 font-mono text-xs font-bold transition-colors cursor-pointer',
                             t === myTeam
-                              ? 'border-purple-400 bg-purple-500/25 text-white'
+                              ? 'border-rose-400 bg-rose-500/25 text-white ring-1 ring-white/70'
                               : 'border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-400'
                           )}
                           title={`npOPR: ${getTeamNpOpr(teamMap.get(t))?.toFixed(1) ?? '—'}`}
@@ -199,8 +199,18 @@ export default function MatchesPage() {
                         </div>
                       )}
                       {m.redWinPct !== null && m.blueWinPct !== null && (
-                        <div className="mt-0.5 text-[10px] font-semibold text-slate-400">
-                          {m.redWinPct.toFixed(0)}% / {m.blueWinPct.toFixed(0)}%
+                        <div
+                          className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[#090A0F]"
+                          title={`Rojo ${m.redWinPct.toFixed(0)}% · Azul ${m.blueWinPct.toFixed(0)}%`}
+                        >
+                          <div
+                            className="bg-gradient-to-r from-rose-600 to-rose-400"
+                            style={{ width: `${m.redWinPct}%` }}
+                          />
+                          <div
+                            className="bg-gradient-to-r from-blue-400 to-blue-600"
+                            style={{ width: `${m.blueWinPct}%` }}
+                          />
                         </div>
                       )}
                     </Link>
@@ -215,7 +225,7 @@ export default function MatchesPage() {
                           className={cn(
                             'rounded-md border px-2 py-1 font-mono text-xs font-bold transition-colors cursor-pointer',
                             t === myTeam
-                              ? 'border-purple-400 bg-purple-500/25 text-white'
+                              ? 'border-blue-400 bg-blue-500/25 text-white ring-1 ring-white/70'
                               : 'border-blue-500/30 bg-blue-500/10 text-blue-200 hover:border-blue-400'
                           )}
                           title={`npOPR: ${getTeamNpOpr(teamMap.get(t))?.toFixed(1) ?? '—'}`}
