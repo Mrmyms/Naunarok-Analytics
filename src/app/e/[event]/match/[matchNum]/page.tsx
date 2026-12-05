@@ -203,8 +203,8 @@ export default function MatchBreakdownPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <Link href={`${base}/matches`}>
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Horario
+            <Button variant="ghost" size="lg" className="px-4 font-bold">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Horario
             </Button>
           </Link>
           <div className="flex items-center gap-2">
@@ -218,23 +218,23 @@ export default function MatchBreakdownPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {prevMatch && (
             <Link href={`${base}/match/${prevMatch.matchNum}`}>
-              <Button variant="secondary" size="sm">
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> M{prevMatch.matchNum}
+              <Button variant="secondary" size="lg" className="h-11 px-5 text-sm sm:text-base font-extrabold">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> M{prevMatch.matchNum}
               </Button>
             </Link>
           )}
           {nextMatch && (
             <Link href={`${base}/match/${nextMatch.matchNum}`}>
-              <Button variant="secondary" size="sm">
-                M{nextMatch.matchNum} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <Button variant="secondary" size="lg" className="h-11 px-5 text-sm sm:text-base font-extrabold">
+                M{nextMatch.matchNum} <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
             </Link>
           )}
-          <Button variant="cyan" size="sm" onClick={copyShareUrl}>
-            {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Share2 className="h-3.5 w-3.5" aria-hidden="true" />}
+          <Button variant="cyan" size="lg" className="h-11 px-4 font-bold" onClick={copyShareUrl}>
+            {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Share2 className="h-4 w-4" aria-hidden="true" />}
             {copied ? 'Copiado' : 'Compartir'}
           </Button>
         </div>

@@ -1,21 +1,21 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowRight,
+  Camera,
   CheckCircle2,
   ListChecks,
-  Maximize2,
   Shield,
   Swords,
   TrendingUp,
   Trophy,
 } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
-import { DriveTeamModal } from '@/components/match/DriveTeamModal';
 import RagnarokFieldHeatmap, { type FieldMarker } from '@/components/RagnarokFieldHeatmap';
+import TeamHexagonChart from '@/components/TeamHexagonChart';
 import {
   buildUnifiedMatches,
   getTeamAutoOpr,
@@ -48,8 +48,6 @@ export default function CommandCenterPage() {
     setEventPickerOpen,
     openQuickPeek,
   } = useBeyonder();
-
-  const [driveTeamOpen, setDriveTeamOpen] = useState(false);
 
   const teams = useMemo(() => payload?.teams || [], [payload]);
   const matches = useMemo(() => buildUnifiedMatches(payload), [payload]);
@@ -326,6 +324,53 @@ export default function CommandCenterPage() {
                   </div>
                 </div>
 
+                {(() => {
+                  const heroPhoto = myTeamData.pit?.photos?.[0];
+                  const photoSrc = heroPhoto
+                    ? `/api/pit/photo?id=${encodeURIComponent(heroPhoto.photoId)}${
+                        heroPhoto.eventCode ? `&event=${encodeURIComponent(heroPhoto.eventCode)}` : ''
+                      }`
+                    : null;
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-stretch">
+                      <Link
+                        href={`${base}/team/${myTeam}${seasonSuffix}`}
+                        className="sm:col-span-5 group relative overflow-hidden rounded-xl border border-purple-500/25 bg-[#090A0F]/70 min-h-[150px] flex items-center justify-center"
+                      >
+                        {photoSrc ? (
+                          <>
+                            <img
+                              src={photoSrc}
+                              alt={`Robot #${myTeam}`}
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090A0F]/90 via-[#090A0F]/40 to-transparent px-2.5 py-2 flex items-center justify-between">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">
+                                Foto Robot
+                              </span>
+                              <span className="text-[10px] font-mono font-bold text-purple-300">
+                                #{myTeam}
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-1.5 p-4 text-center text-slate-500">
+                            <Camera className="h-6 w-6 text-slate-600" aria-hidden="true" />
+                            <span className="text-[11px] font-semibold">Sin foto de pit</span>
+                          </div>
+                        )}
+                      </Link>
+
+                      <div className="sm:col-span-7 rounded-xl border border-[#23283D] bg-gradient-to-br from-[#131622]/85 via-[#090A0F]/75 to-[#0E1018]/90 p-2 flex flex-col justify-center">
+                        <div className="text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Fortalezas
+                        </div>
+                        <TeamHexagonChart team={myTeamData} allTeams={teams} />
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {myStanding && (
                   <div className="rounded-lg border border-[#23283D] bg-[#090A0F]/60 p-2.5 space-y-1.5 tabular">
                     <div className="flex items-center justify-between text-[11px]">
@@ -371,18 +416,12 @@ export default function CommandCenterPage() {
               )}
             </div>
             {nextMatch && (
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setDriveTeamOpen(true)}>
-                  <Maximize2 className="h-3 w-3 text-purple-300" aria-hidden="true" />
-                  Modo Drive Team
-                </Button>
-                <Link
-                  href={`${base}/match/${nextMatch.matchNum}${seasonSuffix}`}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-sky-300 hover:text-sky-200"
-                >
-                  Ver <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
-              </div>
+              <Link
+                href={`${base}/match/${nextMatch.matchNum}${seasonSuffix}`}
+                className="inline-flex items-center gap-2 rounded-lg border border-sky-400/45 bg-gradient-to-r from-sky-500/20 to-purple-500/20 px-4 py-2 text-xs sm:text-sm font-extrabold text-white shadow-sm hover:border-sky-300/70 hover:from-sky-500/30 hover:to-purple-500/30 transition-all"
+              >
+                Ver Match <ArrowRight className="h-4 w-4 text-sky-300" aria-hidden="true" />
+              </Link>
             )}
           </CardHeader>
 
@@ -827,17 +866,6 @@ export default function CommandCenterPage() {
         </div>
       </div>
 
-      {nextMatch && (
-        <DriveTeamModal
-          open={driveTeamOpen}
-          onClose={() => setDriveTeamOpen(false)}
-          match={nextMatch}
-          myTeam={myTeam}
-          teamMap={teamMap}
-          markers={nextMatchMarkers}
-          partnerConflict={partnerConflict}
-        />
-      )}
     </div>
   );
 }
