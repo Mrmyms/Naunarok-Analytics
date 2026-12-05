@@ -1,8 +1,9 @@
-const CACHE_VERSION = 'beyonder-shell-v1';
+const CACHE_VERSION = 'beyonder-shell-v2';
 const STATIC_ASSETS = [
   '/beyonder-logo.svg',
   '/nautilus-logo.png',
   '/ragnarok-logo.svg',
+  '/galaxy-bg.jpg',
   '/manifest.json',
 ];
 

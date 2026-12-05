@@ -78,6 +78,7 @@ function MiniSparkline({ history }: { history: TeamAnalytics['history'] }) {
 }
 type SortKey =
   | 'rank'
+  | 'robotRank'
   | 'team'
   | 'classScore'
   | 'epa'
@@ -189,7 +190,9 @@ export default function RankingsPage() {
   const getMetric = (t: TeamAnalytics, key: SortKey): number | null => {
     switch (key) {
       case 'rank':
-        return t.ftcScout?.rank ?? t.toa?.rank ?? t.rank;
+        return t.ftcScout?.rank ?? t.toa?.rank ?? null;
+      case 'robotRank':
+        return t.rank;
       case 'team':
         return t.team;
       case 'classScore':
@@ -278,7 +281,7 @@ export default function RankingsPage() {
       setSortAsc(!sortAsc);
     } else {
       setSortKey(key);
-      setSortAsc(key === 'rank' || key === 'team' || key === 'bdpr' || key === 'fouls');
+      setSortAsc(key === 'rank' || key === 'robotRank' || key === 'team' || key === 'bdpr' || key === 'fouls');
     }
   };
 
@@ -522,6 +525,15 @@ export default function RankingsPage() {
                         <span>Equipo</span>
                       </button>
                     </th>
+                    <SortHeader
+                      label="Rk Rob."
+                      k="robotRank"
+                      align="left"
+                      sortKey={sortKey}
+                      sortAsc={sortAsc}
+                      onSort={handleSort}
+                      title="Ranking individual del robot en el evento (EPA / BOPR)"
+                    />
                     <th className="px-2 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Pick
                     </th>
@@ -621,7 +633,7 @@ export default function RankingsPage() {
                             sortKey === 'rank' && 'bg-[#141524]'
                           )}
                         >
-                          #{t.ftcScout?.rank ?? t.toa?.rank ?? t.rank}
+                          {t.ftcScout?.rank ?? t.toa?.rank ? `#${t.ftcScout?.rank ?? t.toa?.rank}` : '—'}
                         </td>
 
                         <td
@@ -659,6 +671,15 @@ export default function RankingsPage() {
                               </div>
                             )}
                           </button>
+                        </td>
+
+                        <td
+                          className={cn(
+                            'px-3 py-2.5 font-mono font-bold text-purple-300',
+                            sortKey === 'robotRank' && 'bg-purple-500/[0.04]'
+                          )}
+                        >
+                          #{t.rank}
                         </td>
 
                         <td className="px-2 py-2.5">
@@ -717,10 +738,10 @@ export default function RankingsPage() {
                             </td>
                             <td className={cn('px-3 py-2.5 text-right font-mono text-slate-300', sortKey === 'floor' && 'bg-purple-500/[0.04]')}>
                               {t.consistency ? (
-                                <span title={`σ=${t.consistency.stdDev} · ${t.consistency.label}`}>
+                                <span title={`±${t.consistency.stdDev} · ${t.consistency.label}`}>
                                   {t.consistency.floor}–{t.consistency.ceiling}{' '}
                                   <span className="text-[10px] text-slate-400">
-                                    σ{t.consistency.stdDev.toFixed(0)}
+                                    ±{t.consistency.stdDev.toFixed(0)}
                                   </span>
                                 </span>
                               ) : (
