@@ -32,6 +32,17 @@ export interface MatchRecord {
   teleScore: number;
   foulsScore: number;
   netScore: number;
+  frcMetrics?: {
+    autoMove: boolean;
+    crossMidfield: boolean;
+    autoNvl1: boolean;
+    gloton: boolean;
+    shooter: boolean;
+    endgameLevel: 'NVL3' | 'NVL2' | 'NVL1' | 'NONE';
+    humanFuel: number;
+    allianceAutoScore: number;
+    allianceTeleScore: number;
+  };
 }
 
 export interface TimestoneTeamMetric {
@@ -68,8 +79,10 @@ export interface TimestoneMatchSim {
   jugado: boolean;
   red1: number;
   red2: number;
+  red3?: number;
   blue1: number;
   blue2: number;
+  blue3?: number;
   redEst: number;
   blueEst: number;
   redWinPct: number;
@@ -146,6 +159,20 @@ export interface PitProfile {
   photos: PitPhotoMeta[];
 }
 
+export interface FrcTeamStats {
+  autoMovePct: number;
+  crossMidfieldPct: number;
+  autoNvl1Pct: number;
+  glotonPct: number;
+  shooterPct: number;
+  endgameNvl3Pct: number;
+  endgameNvl2Pct: number;
+  endgameNvl1Pct: number;
+  endgameNonePct: number;
+  endgameAvgPts: number;
+  humanFuelAvg: number;
+}
+
 export interface TeamAnalytics {
   rank: number;
   team: number;
@@ -198,6 +225,7 @@ export interface TeamAnalytics {
   scheduleLuck?: ScheduleLuckMetrics;
   percentiles?: EventPercentiles;
   displayName?: string;
+  frc?: FrcTeamStats;
 }
 
 export interface BoprMetrics {
@@ -211,7 +239,7 @@ export interface BoprMetrics {
   bRankCombAvg: number;
   matchesUsed: number;
   lambdaUsed: number;
-  source: 'toa' | 'ftcscout' | 'timestone';
+  source: 'toa' | 'ftcscout' | 'timestone' | 'local';
 }
 
 export interface FtcScoutTeamStats {
@@ -337,6 +365,7 @@ export interface ToaPayloadSummary {
 
 export interface AnalyticsPayload {
   success: boolean;
+  program?: 'FTC' | 'FRC';
   eventCode?: string;
   season?: number;
   partial?: boolean;

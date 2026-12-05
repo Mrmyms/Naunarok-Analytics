@@ -29,9 +29,14 @@ import type { AnalyticsPayload, PicklistEntry, TeamAnalytics } from '@/lib/types
 const MY_TEAM_STORAGE_KEY = 'beyonder_my_team_v1';
 const STRATEGIST_STORAGE_KEY = 'beyonder_strategist_name_v1';
 const EVENT_STORAGE_KEY = 'ragnarok_analytics_event_v1';
+const PROGRAM_STORAGE_KEY = 'beyonder_program_v1';
+
+export type ProgramType = 'FTC' | 'FRC';
 
 interface BeyonderContextValue {
   eventCode: string;
+  program: ProgramType;
+  setProgram: (p: ProgramType) => void;
   season: number;
   setSeason: (s: number) => void;
   payload: AnalyticsPayload | null;
@@ -109,6 +114,11 @@ export function BeyonderProvider({
 }) {
   const cleanEvent = eventCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'MXTLQ';
 
+  const [program, setProgramState] = useState<ProgramType>(() => {
+    if (initialPayload?.program === 'FRC') return 'FRC';
+    return 'FTC';
+  });
+
   const [season, setSeasonState] = useState<number>(() => {
     if (initialPayload?.season && initialPayload.season >= 2020) return initialPayload.season;
     return 2026;
@@ -180,11 +190,40 @@ export function BeyonderProvider({
     requestAnimationFrame(() => setLiveAnnouncement(msg));
   }, []);
 
+  const setProgram = useCallback((nextProgram: ProgramType) => {
+    const clean: ProgramType = nextProgram === 'FRC' ? 'FRC' : 'FTC';
+    setProgramState(clean);
+    setClientCookie('beyonder_last_program', clean);
+    try {
+      localStorage.setItem(PROGRAM_STORAGE_KEY, clean);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const setSeason = useCallback((nextSeason: number) => {
     const clean = Number.isFinite(nextSeason) && nextSeason >= 2020 ? Math.round(nextSeason) : 2026;
     setSeasonState(clean);
     setClientCookie('beyonder_last_season', String(clean));
   }, []);
+
+  // Read URL ?program= on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const urlProg = new URLSearchParams(window.location.search).get('program')?.trim().toUpperCase();
+      if (urlProg === 'FRC' || urlProg === 'FTC') {
+        setProgram(urlProg);
+        return;
+      }
+      const saved = localStorage.getItem(PROGRAM_STORAGE_KEY)?.trim().toUpperCase();
+      if (saved === 'FRC' || saved === 'FTC') {
+        setProgramState(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, [setProgram]);
 
   // Read URL ?season= on mount + track online/offline state
   useEffect(() => {
@@ -298,6 +337,7 @@ export function BeyonderProvider({
       try {
         const qs = new URLSearchParams({
           event: cleanEvent,
+          program,
           season: String(season),
           mode: 'full',
         });
@@ -321,7 +361,7 @@ export function BeyonderProvider({
         setIsRevalidating(false);
       }
     },
-    [applySuccessPayload, cleanEvent, season]
+    [applySuccessPayload, cleanEvent, program, season]
   );
 
   const triggerTimestoneRefresh = useCallback(
@@ -338,7 +378,7 @@ export function BeyonderProvider({
         const res = await fetch('/api/timestone/refresh', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ eventCode: cleanEvent, season, force: !isAuto }),
+          body: JSON.stringify({ eventCode: cleanEvent, program, season, force: !isAuto }),
         });
         const json = await res.json();
         if (!res.ok || !json.success) {
@@ -380,7 +420,7 @@ export function BeyonderProvider({
         setTimestoneStatusMsg(err?.message || 'Error en Timestone');
       }
     },
-    [cleanEvent, payload?.timestone?.updatedAt, refreshAnalytics, season, stopPolling]
+    [cleanEvent, payload?.timestone?.updatedAt, program, refreshAnalytics, season, stopPolling]
   );
 
   // Two-stage progressive hydration: SSR/IndexedDB instant hydrate -> fast Neon -> full TOA/FTCScout
@@ -437,7 +477,7 @@ export function BeyonderProvider({
 
     const runNetworkLoad = async () => {
       setIsRevalidating(true);
-      const baseQs = new URLSearchParams({ event: cleanEvent, season: String(season) });
+      const baseQs = new URLSearchParams({ event: cleanEvent, program, season: String(season) });
 
       const fullPromise = fetch(`/api/analytics?${baseQs.toString()}&mode=full`, {
         signal: controller.signal,
@@ -496,7 +536,7 @@ export function BeyonderProvider({
       stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cleanEvent, season]);
+  }, [cleanEvent, program, season]);
 
   // Flush offline Picklist queue whenever back online or on mount
   const flushPicklistQueue = useCallback(async () => {
@@ -792,6 +832,8 @@ export function BeyonderProvider({
 
   const value: BeyonderContextValue = {
     eventCode: cleanEvent,
+    program,
+    setProgram,
     season,
     setSeason,
     payload,

@@ -14,9 +14,14 @@ on:
         default: ""
         type: string
       season:
-        description: "Temporada FTCScout"
+        description: "Temporada"
         required: false
         default: "2026"
+        type: string
+      program:
+        description: "Programa (FTC o FRC)"
+        required: false
+        default: "FTC"
         type: string
 
 concurrency:
@@ -50,8 +55,12 @@ jobs:
             echo "::error::Falta el secreto DATABASE_URL en GitHub Actions."
             exit 1
           fi
-          ARGS=(--event "${{ inputs.event_code }}" --season "${{ inputs.season }}")
-          if [ -n "${{ inputs.ftcscout_code }}" ]; then
-            ARGS+=(--ftcscout-code "${{ inputs.ftcscout_code }}")
+          if [ "${{ inputs.program }}" = "FRC" ]; then
+            python timestone_frc_2026.py --event "${{ inputs.event_code }}" --season "${{ inputs.season }}"
+          else
+            ARGS=(--event "${{ inputs.event_code }}" --season "${{ inputs.season }}")
+            if [ -n "${{ inputs.ftcscout_code }}" ]; then
+              ARGS+=(--ftcscout-code "${{ inputs.ftcscout_code }}")
+            fi
+            python timestone_ftc_2026_2027_v2.py "${ARGS[@]}"
           fi
-          python timestone_ftc_2026_2027_v2.py "${ARGS[@]}"

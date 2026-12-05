@@ -12,8 +12,10 @@ export interface OprDprStat {
 export interface BoprMatchInput {
   red1: number;
   red2: number;
+  red3?: number;
   blue1: number;
   blue2: number;
+  blue3?: number;
   redNpScore: number;
   blueNpScore: number;
   redAuto?: number | null;
@@ -25,8 +27,10 @@ export interface BoprMatchInput {
 export interface PlayedMatchScoreInput {
   red1: number;
   red2: number;
+  red3?: number;
   blue1: number;
   blue2: number;
+  blue3?: number;
   redScore: number;
   blueScore: number;
 }
@@ -91,10 +95,12 @@ export function computeOprDprFromMatches(
 
   const teamSet = new Set<number>();
   for (const m of validMatches) {
-    teamSet.add(m.red1);
-    teamSet.add(m.red2);
-    teamSet.add(m.blue1);
-    teamSet.add(m.blue2);
+    if (m.red1 > 0) teamSet.add(m.red1);
+    if (m.red2 > 0) teamSet.add(m.red2);
+    if (m.red3 && m.red3 > 0) teamSet.add(m.red3);
+    if (m.blue1 > 0) teamSet.add(m.blue1);
+    if (m.blue2 > 0) teamSet.add(m.blue2);
+    if (m.blue3 && m.blue3 > 0) teamSet.add(m.blue3);
   }
 
   const teamIds = Array.from(teamSet).sort((a, b) => a - b);
@@ -109,26 +115,23 @@ export function computeOprDprFromMatches(
   const atbOwn = new Array<number>(n).fill(0);
   const atbOpp = new Array<number>(n).fill(0);
 
-  const addEquation = (t1: number, t2: number, ownScore: number, oppScore: number) => {
-    const i1 = idxMap.get(t1)!;
-    const i2 = idxMap.get(t2)!;
-    ata[i1][i1] += 1;
-    ata[i2][i2] += 1;
-    if (i1 !== i2) {
-      ata[i1][i2] += 1;
-      ata[i2][i1] += 1;
-    } else {
-      ata[i1][i1] += 2;
+  const addEquation = (allianceTeams: number[], ownScore: number, oppScore: number) => {
+    const idxs = allianceTeams.map((t) => idxMap.get(t)!);
+    for (let a = 0; a < idxs.length; a++) {
+      const ia = idxs[a];
+      atbOwn[ia] += ownScore;
+      atbOpp[ia] += oppScore;
+      for (let b = 0; b < idxs.length; b++) {
+        ata[ia][idxs[b]] += 1;
+      }
     }
-    atbOwn[i1] += ownScore;
-    atbOwn[i2] += ownScore;
-    atbOpp[i1] += oppScore;
-    atbOpp[i2] += oppScore;
   };
 
   for (const m of validMatches) {
-    addEquation(m.red1, m.red2, m.redScore, m.blueScore);
-    addEquation(m.blue1, m.blue2, m.blueScore, m.redScore);
+    const reds = [m.red1, m.red2, m.red3 ?? 0].filter((t) => t > 0);
+    const blues = [m.blue1, m.blue2, m.blue3 ?? 0].filter((t) => t > 0);
+    addEquation(reds, m.redScore, m.blueScore);
+    addEquation(blues, m.blueScore, m.redScore);
   }
 
   const oprVec = solveLinearSystem(ata, atbOwn);
@@ -171,7 +174,7 @@ export function computeOprDprFromMatches(
 }
 
 function solveCenteredRidge(
-  equations: { t1: number; t2: number; y: number }[],
+  equations: { teams: number[]; y: number }[],
   idxMap: Map<number, number>,
   n: number,
   lambda: number
@@ -179,8 +182,9 @@ function solveCenteredRidge(
   if (equations.length === 0 || n === 0) {
     return new Array<number>(n).fill(0);
   }
-  const meanAlliance = equations.reduce((s, eq) => s + eq.y, 0) / equations.length;
-  const mu = meanAlliance / 2;
+  const totalSlots = equations.reduce((s, eq) => s + Math.max(1, eq.teams.length), 0);
+  const totalScore = equations.reduce((s, eq) => s + eq.y, 0);
+  const mu = totalScore / Math.max(1, totalSlots);
 
   const ata: number[][] = Array.from({ length: n }, (_, r) =>
     Array.from({ length: n }, (_, c) => (r === c ? lambda : 0))
@@ -188,20 +192,16 @@ function solveCenteredRidge(
   const atb = new Array<number>(n).fill(0);
 
   for (const eq of equations) {
-    const i1 = idxMap.get(eq.t1);
-    const i2 = idxMap.get(eq.t2);
-    if (i1 === undefined || i2 === undefined) continue;
-    const residual = eq.y - 2 * mu;
-    ata[i1][i1] += 1;
-    ata[i2][i2] += 1;
-    if (i1 !== i2) {
-      ata[i1][i2] += 1;
-      ata[i2][i1] += 1;
-    } else {
-      ata[i1][i1] += 2;
+    const idxs = eq.teams.map((t) => idxMap.get(t)).filter((i): i is number => i !== undefined);
+    if (idxs.length === 0) continue;
+    const residual = eq.y - idxs.length * mu;
+    for (let a = 0; a < idxs.length; a++) {
+      const ia = idxs[a];
+      atb[ia] += residual;
+      for (let b = 0; b < idxs.length; b++) {
+        ata[ia][idxs[b]] += 1;
+      }
     }
-    atb[i1] += residual;
-    atb[i2] += residual;
   }
 
   const delta = solveLinearSystem(ata, atb);
@@ -210,7 +210,7 @@ function solveCenteredRidge(
 
 export function computeBoprFromMatches(
   matches: BoprMatchInput[],
-  source: 'toa' | 'ftcscout' | 'timestone'
+  source: 'toa' | 'ftcscout' | 'timestone' | 'local'
 ): { map: Map<number, BoprMetrics>; lambdaUsed: number } {
   const validMatches = matches.filter(
     (m) =>
@@ -233,23 +233,23 @@ export function computeBoprFromMatches(
     matchesPlayedCount.set(t, (matchesPlayedCount.get(t) || 0) + 1);
   };
 
-  const ownEqs: { t1: number; t2: number; y: number }[] = [];
-  const oppEqs: { t1: number; t2: number; y: number }[] = [];
-  const autoEqs: { t1: number; t2: number; y: number }[] = [];
-  const teleEqs: { t1: number; t2: number; y: number }[] = [];
+  const ownEqs: { teams: number[]; y: number }[] = [];
+  const oppEqs: { teams: number[]; y: number }[] = [];
+  const autoEqs: { teams: number[]; y: number }[] = [];
+  const teleEqs: { teams: number[]; y: number }[] = [];
   const autoTeamSet = new Set<number>();
   const teleTeamSet = new Set<number>();
 
   for (const m of validMatches) {
-    bump(m.red1);
-    bump(m.red2);
-    bump(m.blue1);
-    bump(m.blue2);
+    const redTeams = [m.red1, m.red2, m.red3 ?? 0].filter((t) => t > 0);
+    const blueTeams = [m.blue1, m.blue2, m.blue3 ?? 0].filter((t) => t > 0);
+    redTeams.forEach(bump);
+    blueTeams.forEach(bump);
 
-    ownEqs.push({ t1: m.red1, t2: m.red2, y: m.redNpScore });
-    ownEqs.push({ t1: m.blue1, t2: m.blue2, y: m.blueNpScore });
-    oppEqs.push({ t1: m.red1, t2: m.red2, y: m.blueNpScore });
-    oppEqs.push({ t1: m.blue1, t2: m.blue2, y: m.redNpScore });
+    ownEqs.push({ teams: redTeams, y: m.redNpScore });
+    ownEqs.push({ teams: blueTeams, y: m.blueNpScore });
+    oppEqs.push({ teams: redTeams, y: m.blueNpScore });
+    oppEqs.push({ teams: blueTeams, y: m.redNpScore });
 
     if (
       m.redAuto !== null &&
@@ -259,12 +259,10 @@ export function computeBoprFromMatches(
       Number.isFinite(m.redAuto) &&
       Number.isFinite(m.blueAuto)
     ) {
-      autoEqs.push({ t1: m.red1, t2: m.red2, y: m.redAuto });
-      autoEqs.push({ t1: m.blue1, t2: m.blue2, y: m.blueAuto });
-      autoTeamSet.add(m.red1);
-      autoTeamSet.add(m.red2);
-      autoTeamSet.add(m.blue1);
-      autoTeamSet.add(m.blue2);
+      autoEqs.push({ teams: redTeams, y: m.redAuto });
+      autoEqs.push({ teams: blueTeams, y: m.blueAuto });
+      redTeams.forEach((t) => autoTeamSet.add(t));
+      blueTeams.forEach((t) => autoTeamSet.add(t));
     }
 
     if (
@@ -275,12 +273,10 @@ export function computeBoprFromMatches(
       Number.isFinite(m.redTele) &&
       Number.isFinite(m.blueTele)
     ) {
-      teleEqs.push({ t1: m.red1, t2: m.red2, y: m.redTele });
-      teleEqs.push({ t1: m.blue1, t2: m.blue2, y: m.blueTele });
-      teleTeamSet.add(m.red1);
-      teleTeamSet.add(m.red2);
-      teleTeamSet.add(m.blue1);
-      teleTeamSet.add(m.blue2);
+      teleEqs.push({ teams: redTeams, y: m.redTele });
+      teleEqs.push({ teams: blueTeams, y: m.blueTele });
+      redTeams.forEach((t) => teleTeamSet.add(t));
+      blueTeams.forEach((t) => teleTeamSet.add(t));
     }
   }
 

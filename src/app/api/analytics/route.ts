@@ -7,6 +7,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const requestedEvent = searchParams.get('event')?.trim() || undefined;
+    const program = (searchParams.get('program') || 'FTC').trim().toUpperCase() === 'FRC' ? 'FRC' : 'FTC';
     const seasonParam = parseInt(searchParams.get('season') || '2026', 10);
     const season = Number.isFinite(seasonParam) && seasonParam >= 2020 ? seasonParam : 2026;
     const force = searchParams.get('force') === '1';
@@ -14,6 +15,7 @@ export async function GET(request: Request) {
 
     const payload = await buildAnalyticsPayload({
       requestedEvent,
+      program,
       season,
       force,
       mode,

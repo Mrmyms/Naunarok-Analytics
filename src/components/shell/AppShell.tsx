@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -28,6 +28,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
     eventCode,
+    program,
+    setProgram,
     season,
     payload,
     loading,
@@ -49,6 +51,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [editingMyTeam, setEditingMyTeam] = useState(false);
   const [teamDraft, setTeamDraft] = useState(String(myTeam || 4010));
+  const [brandMenuOpen, setBrandMenuOpen] = useState(false);
+  const brandMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!brandMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (brandMenuRef.current && !brandMenuRef.current.contains(e.target as Node)) {
+        setBrandMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBrandMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [brandMenuOpen]);
 
   const base = `/e/${eventCode}`;
   const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
@@ -111,22 +133,122 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
         <div className="mx-auto flex h-15 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5">
-          {/* Brand */}
+          {/* Brand + Program Switcher Panel */}
           <div className="flex items-center gap-3 min-w-0">
-            <Link href={base} className="flex items-center gap-2.5 group shrink-0">
-              <img
-                src="/beyonder-logo.svg"
-                alt="The Beyonder"
-                width={34}
-                height={34}
-                className="rounded-lg transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-105"
-              />
-              <div className="leading-none">
-                <div className="text-sm font-black tracking-tight text-white">
-                  THE <span className="text-purple-400">BEYONDER</span>
+            <div ref={brandMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setBrandMenuOpen((v) => !v)}
+                className="flex items-center gap-2.5 group rounded-lg px-1.5 py-1 hover:bg-[#131622] transition-colors"
+                aria-expanded={brandMenuOpen}
+                aria-haspopup="menu"
+                title="Cambiar entre FTC y FRC"
+              >
+                <img
+                  src="/beyonder-logo.svg"
+                  alt="The Beyonder"
+                  width={34}
+                  height={34}
+                  className="rounded-lg transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-105"
+                />
+                <div className="leading-none text-left">
+                  <div className="flex items-center gap-1.5 text-sm font-black tracking-tight text-white">
+                    <span>
+                      THE <span className="text-purple-400">BEYONDER</span>
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider',
+                        program === 'FRC'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
+                      )}
+                    >
+                      {program}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 text-slate-400 transition-transform duration-150',
+                        brandMenuOpen && 'rotate-180'
+                      )}
+                    />
+                  </div>
                 </div>
-              </div>
-            </Link>
+              </button>
+
+              {brandMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-[calc(100%+8px)] z-50 w-64 rounded-xl border border-[#2A304A] bg-[#0F121E]/95 p-2.5 shadow-2xl backdrop-blur-xl"
+                >
+                  <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Programa activo
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'FTC' as const,
+                          title: 'FTC • BIOBUZZ',
+                          desc: '2v2 • FTCScout / TOA / Scouting',
+                        },
+                        {
+                          id: 'FRC' as const,
+                          title: 'FRC • REBUILT',
+                          desc: '3v3 • Datos locales + Timestone FRC',
+                        },
+                      ]
+                    ).map((item) => {
+                      const active = program === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setProgram(item.id);
+                            setBrandMenuOpen(false);
+                          }}
+                          className={cn(
+                            'flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors',
+                            active
+                              ? item.id === 'FRC'
+                                ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                : 'border-purple-400/60 bg-purple-500/15 text-purple-200'
+                              : 'border-[#23283D] bg-[#131622] text-slate-300 hover:border-slate-600'
+                          )}
+                        >
+                          <div className="flex w-full items-center justify-between text-xs font-extrabold">
+                            <span>{item.title}</span>
+                            {active && <span className="text-[10px]">ACTIVO</span>}
+                          </div>
+                          <span className="mt-0.5 text-[10px] text-slate-400">{item.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-2 border-t border-[#23283D] pt-2 flex flex-col gap-1">
+                    <Link
+                      href={base}
+                      onClick={() => setBrandMenuOpen(false)}
+                      className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1A1E2E] hover:text-white"
+                    >
+                      Ir al inicio de {eventCode}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBrandMenuOpen(false);
+                        setEventPickerOpen(true);
+                      }}
+                      className="rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-300 hover:bg-[#1A1E2E] hover:text-white"
+                    >
+                      Cambiar evento...
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Desktop Nav */}
             <nav className="hidden md:flex items-center gap-1 ml-2 pl-3 border-l border-[#23283D]" aria-label="Navegación principal">

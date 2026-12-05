@@ -20,7 +20,7 @@ function sanitizeEventCode(raw: unknown, fallback = ''): string {
 
 export async function POST(request: Request) {
   try {
-    let body: { eventCode?: string; ftcscoutCode?: string; season?: number; force?: boolean } = {};
+    let body: { eventCode?: string; ftcscoutCode?: string; program?: string; season?: number; force?: boolean } = {};
     try {
       body = await request.json();
     } catch {
@@ -38,6 +38,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    const program = String(body.program || 'FTC').trim().toUpperCase() === 'FRC' ? 'FRC' : 'FTC';
     const ftcscoutCode = body.ftcscoutCode ? sanitizeEventCode(body.ftcscoutCode, '') : '';
     const season = Number.isFinite(Number(body.season)) ? Math.max(2020, Math.min(2035, Math.round(Number(body.season)))) : 2026;
     const force = Boolean(body.force);
@@ -54,7 +55,8 @@ export async function POST(request: Request) {
 
     // 1. Ejecución directa en servidor local / self-hosted si existe .venv y script Python
     const isVercel = process.env.VERCEL === '1';
-    const scriptPath = path.resolve(process.cwd(), 'timestone_ftc_2026_2027_v2.py');
+    const scriptName = program === 'FRC' ? 'timestone_frc_2026.py' : 'timestone_ftc_2026_2027_v2.py';
+    const scriptPath = path.resolve(process.cwd(), scriptName);
     const venvPython = path.resolve(process.cwd(), '.venv', 'bin', 'python');
     const hasLocalPython = !isVercel && fs.existsSync(scriptPath) && fs.existsSync(venvPython);
 
@@ -116,6 +118,7 @@ export async function POST(request: Request) {
           inputs: {
             event_code: eventCode,
             ftcscout_code: ftcscoutCode,
+            program,
             season: String(season),
           },
         }),

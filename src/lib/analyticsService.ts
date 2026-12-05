@@ -7,6 +7,7 @@ import {
   listAvailableEvents,
   normalizeEventCode,
   resolveEventCode,
+  type ProgramType,
 } from '@/lib/db';
 import {
   fetchFtcScoutEventData,
@@ -150,11 +151,13 @@ function buildTimestonePayload(
 
 export async function buildAnalyticsPayload(opts: {
   requestedEvent?: string;
+  program?: ProgramType;
   season?: number;
   force?: boolean;
   mode?: 'fast' | 'full';
 }): Promise<AnalyticsPayload> {
   const startTotal = Date.now();
+  const program: ProgramType = opts.program === 'FRC' ? 'FRC' : 'FTC';
   const season = Number.isFinite(opts.season) && (opts.season ?? 0) >= 2020 ? Number(opts.season) : 2026;
   const force = Boolean(opts.force);
   const mode = opts.mode === 'fast' ? 'fast' : 'full';
@@ -164,7 +167,7 @@ export async function buildAnalyticsPayload(opts: {
   let resolvedEvent = normalizedReq;
 
   if (!resolvedEvent) {
-    preloadedAvailableEvents = await listAvailableEvents('FTC', season, force);
+    preloadedAvailableEvents = await listAvailableEvents(program, season, force);
     resolvedEvent = resolveEventCode(undefined, preloadedAvailableEvents);
   }
 
@@ -176,9 +179,9 @@ export async function buildAnalyticsPayload(opts: {
   const timedDbPromise = Promise.all([
     preloadedAvailableEvents !== null
       ? Promise.resolve(preloadedAvailableEvents)
-      : listAvailableEvents('FTC', season, force).catch(() => [] as string[]),
-    fetchMatchScoutingFromDb(resolvedEvent, 'FTC', season),
-    fetchTimestoneFromDb(resolvedEvent, 'FTC', season).catch((err) => {
+      : listAvailableEvents(program, season, force).catch(() => [] as string[]),
+    fetchMatchScoutingFromDb(resolvedEvent, program, season),
+    fetchTimestoneFromDb(resolvedEvent, program, season).catch((err) => {
       console.warn('No se pudieron cargar tablas de Timestone en Neon:', err);
       return {
         teams: [] as TimestoneTeamMetric[],
@@ -187,11 +190,11 @@ export async function buildAnalyticsPayload(opts: {
         updatedAt: null,
       };
     }),
-    fetchPitProfilesFromDb(resolvedEvent, 'FTC', season).catch((err) => {
+    fetchPitProfilesFromDb(resolvedEvent, program, season).catch((err) => {
       console.warn('No se pudieron cargar datos de Pit Scouting en Neon:', err);
       return new Map<number, PitProfile>();
     }),
-    fetchPicklistFromDb(resolvedEvent, 'FTC', season).catch((err) => {
+    fetchPicklistFromDb(resolvedEvent, program, season).catch((err) => {
       console.warn('No se pudo cargar picklist_entries en Neon:', err);
       return [] as PicklistEntry[];
     }),
@@ -204,7 +207,10 @@ export async function buildAnalyticsPayload(opts: {
   let ftcScoutPromise: Promise<FtcScoutEventBundle>;
   let isPartial = false;
 
-  if (mode === 'fast' && !force) {
+  if (program === 'FRC') {
+    toaPromise = Promise.resolve(emptyToaStub());
+    ftcScoutPromise = Promise.resolve(emptyFtcScoutStub(resolvedEvent || 'MXTO', season));
+  } else if (mode === 'fast' && !force) {
     const warmToa = getCachedToaEventData(resolvedEvent || 'MXTLQ', season);
     const warmFtcScout = getCachedFtcScoutEventData(resolvedEvent || 'MXTLQ', season);
     isPartial = !warmToa || !warmFtcScout;
@@ -356,13 +362,90 @@ export async function buildAnalyticsPayload(opts: {
           tsPlayedQuals.map((m) => ({
             red1: m.red1,
             red2: m.red2,
+            red3: m.red3,
             blue1: m.blue1,
             blue2: m.blue2,
+            blue3: m.blue3,
             redNpScore: Number(m.redReal),
             blueNpScore: Number(m.blueReal),
           })),
           'timestone'
         );
+      } else if (program === 'FRC' && matches.length > 0) {
+        const medianVal = (vals: number[]) => {
+          if (vals.length === 0) return 0;
+          const sorted = [...vals].sort((a, b) => a - b);
+          const mid = Math.floor(sorted.length / 2);
+          return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+        };
+
+        const byMatch = new Map<number, { red: MatchRecord[]; blue: MatchRecord[] }>();
+        for (const m of matches) {
+          if (m.match <= 0) continue;
+          const bucket = byMatch.get(m.match) || { red: [], blue: [] };
+          if (m.alliance === 'ROJO') bucket.red.push(m);
+          else bucket.blue.push(m);
+          byMatch.set(m.match, bucket);
+        }
+
+        const localFrcMatches = Array.from(byMatch.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([matchNum, b]) => {
+            const redTeams = Array.from(new Set(b.red.map((r) => r.team))).slice(0, 3);
+            const blueTeams = Array.from(new Set(b.blue.map((r) => r.team))).slice(0, 3);
+            const redAuto = medianVal(b.red.map((r) => r.frcMetrics?.allianceAutoScore ?? r.autoScore));
+            const redTele = medianVal(b.red.map((r) => r.frcMetrics?.allianceTeleScore ?? r.teleScore));
+            const blueAuto = medianVal(b.blue.map((r) => r.frcMetrics?.allianceAutoScore ?? r.autoScore));
+            const blueTele = medianVal(b.blue.map((r) => r.frcMetrics?.allianceTeleScore ?? r.teleScore));
+            return {
+              matchNum,
+              red1: redTeams[0] || 0,
+              red2: redTeams[1] || 0,
+              red3: redTeams[2] || 0,
+              blue1: blueTeams[0] || 0,
+              blue2: blueTeams[1] || 0,
+              blue3: blueTeams[2] || 0,
+              redAuto,
+              redTele,
+              blueAuto,
+              blueTele,
+              redNpScore: redAuto + redTele,
+              blueNpScore: blueAuto + blueTele,
+            };
+          })
+          .filter((m) => m.red1 > 0 && m.red2 > 0 && m.blue1 > 0 && m.blue2 > 0);
+
+        if (localFrcMatches.length > 0) {
+          boprResult = computeBoprFromMatches(localFrcMatches, 'local');
+          if (timestone.matches.length === 0) {
+            timestone.matches = localFrcMatches.map((m) => ({
+              evento: resolvedEvent,
+              nivel: 'Quals',
+              match: m.matchNum,
+              jugado: true,
+              red1: m.red1,
+              red2: m.red2,
+              red3: m.red3,
+              blue1: m.blue1,
+              blue2: m.blue2,
+              blue3: m.blue3,
+              redEst: m.redNpScore,
+              blueEst: m.blueNpScore,
+              redWinPct: m.redNpScore > m.blueNpScore ? 100 : m.redNpScore < m.blueNpScore ? 0 : 50,
+              blueWinPct: m.blueNpScore > m.redNpScore ? 100 : m.blueNpScore < m.redNpScore ? 0 : 50,
+              tiePct: m.redNpScore === m.blueNpScore ? 100 : 0,
+              ganadorEst: m.redNpScore > m.blueNpScore ? 'ROJO' : m.blueNpScore > m.redNpScore ? 'AZUL' : 'EMPATE',
+              redFloresTap: 0,
+              blueFloresTap: 0,
+              redAutoConflict: false,
+              blueAutoConflict: false,
+              redRpsEst: 0,
+              blueRpsEst: 0,
+              redReal: m.redNpScore,
+              blueReal: m.blueNpScore,
+            }));
+          }
+        }
       }
     }
   }
@@ -664,6 +747,32 @@ export async function buildAnalyticsPayload(opts: {
           avgAllianceDiff,
         } satisfies CrossCheckMetrics;
       })(),
+      ...(program === 'FRC'
+        ? {
+            frc: {
+              autoMovePct: pct((m) => Boolean(m.frcMetrics?.autoMove)),
+              crossMidfieldPct: pct((m) => Boolean(m.frcMetrics?.crossMidfield)),
+              autoNvl1Pct: pct((m) => Boolean(m.frcMetrics?.autoNvl1)),
+              glotonPct: pct((m) => Boolean(m.frcMetrics?.gloton)),
+              shooterPct: pct((m) => Boolean(m.frcMetrics?.shooter)),
+              endgameNvl3Pct: pct((m) => m.frcMetrics?.endgameLevel === 'NVL3'),
+              endgameNvl2Pct: pct((m) => m.frcMetrics?.endgameLevel === 'NVL2'),
+              endgameNvl1Pct: pct((m) => m.frcMetrics?.endgameLevel === 'NVL1'),
+              endgameNonePct: pct((m) => (m.frcMetrics?.endgameLevel ?? 'NONE') === 'NONE'),
+              endgameAvgPts:
+                Math.round(
+                  avg((m) => {
+                    const lvl = m.frcMetrics?.endgameLevel;
+                    if (lvl === 'NVL3') return 30;
+                    if (lvl === 'NVL2') return 20;
+                    if (lvl === 'NVL1') return 10;
+                    return 0;
+                  }) * 10
+                ) / 10,
+              humanFuelAvg: Math.round(avg((m) => m.frcMetrics?.humanFuel ?? 0) * 10) / 10,
+            },
+          }
+        : {}),
     };
   };
 
@@ -890,6 +999,7 @@ export async function buildAnalyticsPayload(opts: {
 
   return {
     success: true,
+    program,
     eventCode: resolvedEvent,
     season,
     partial: isPartial,
@@ -926,14 +1036,15 @@ export async function buildAnalyticsPayload(opts: {
 }
 
 export const getCachedFastAnalyticsPayload = unstable_cache(
-  async (eventCode: string, season = 2026): Promise<AnalyticsPayload> => {
+  async (eventCode: string, season = 2026, program: ProgramType = 'FTC'): Promise<AnalyticsPayload> => {
     return buildAnalyticsPayload({
       requestedEvent: eventCode,
+      program,
       season,
       mode: 'fast',
       force: false,
     });
   },
-  ['analytics-fast-ssr-v1'],
+  ['analytics-fast-ssr-v2'],
   { revalidate: 30 }
 );

@@ -174,8 +174,10 @@ export async function ensureAnalyticsSchema(): Promise<void> {
           jugado BOOLEAN NOT NULL DEFAULT FALSE,
           red1 INTEGER NOT NULL DEFAULT 0,
           red2 INTEGER NOT NULL DEFAULT 0,
+          red3 INTEGER NOT NULL DEFAULT 0,
           blue1 INTEGER NOT NULL DEFAULT 0,
           blue2 INTEGER NOT NULL DEFAULT 0,
+          blue3 INTEGER NOT NULL DEFAULT 0,
           red_est DOUBLE PRECISION NOT NULL DEFAULT 0,
           blue_est DOUBLE PRECISION NOT NULL DEFAULT 0,
           red_win_pct DOUBLE PRECISION NOT NULL DEFAULT 50,
@@ -235,6 +237,8 @@ export async function ensureAnalyticsSchema(): Promise<void> {
     ]);
 
     await Promise.all([
+      sql`ALTER TABLE timestone_match_sims ADD COLUMN IF NOT EXISTS red3 INTEGER NOT NULL DEFAULT 0`,
+      sql`ALTER TABLE timestone_match_sims ADD COLUMN IF NOT EXISTS blue3 INTEGER NOT NULL DEFAULT 0`,
       sql`CREATE INDEX IF NOT EXISTS idx_match_scouting_lookup ON match_scouting (program, season, event_code)`,
       sql`CREATE INDEX IF NOT EXISTS idx_pit_scouting_lookup ON pit_scouting (program, season, event_code)`,
       sql`CREATE INDEX IF NOT EXISTS idx_pit_photos_lookup ON pit_photos (program, season, event_code)`,
@@ -387,6 +391,12 @@ export async function fetchMatchScoutingFromDb(
       const rawAlliance = String(row.alliance ?? 'AZUL').trim().toUpperCase();
       const alliance = ['ROJO', 'ROJA', 'RED'].includes(rawAlliance) ? 'ROJO' : 'AZUL';
 
+      const endgameLevelRaw = String(m.endgameLevel ?? 'NONE').trim().toUpperCase();
+      const endgameLevel: 'NVL3' | 'NVL2' | 'NVL1' | 'NONE' =
+        endgameLevelRaw === 'NVL3' || endgameLevelRaw === 'NVL2' || endgameLevelRaw === 'NVL1'
+          ? endgameLevelRaw
+          : 'NONE';
+
       return {
         id: Number(row.id ?? idx + 1),
         timestamp: String(row.captured_at || row.created_at || ''),
@@ -421,6 +431,21 @@ export async function fetchMatchScoutingFromDb(
         teleScore: toNum(row.teleop_pts),
         foulsScore: toNum(row.foul_pts),
         netScore: toNum(row.net_pts),
+        ...(program === 'FRC'
+          ? {
+              frcMetrics: {
+                autoMove: toBool(m.autoMove),
+                crossMidfield: toBool(m.crossMidfield),
+                autoNvl1: toBool(m.autoNvl1),
+                gloton: toBool(m.gloton),
+                shooter: toBool(m.shooter),
+                endgameLevel,
+                humanFuel: toNum(m.humanFuel),
+                allianceAutoScore: toNum(m.allianceAutoScore ?? row.auto_pts),
+                allianceTeleScore: toNum(m.allianceTeleScore ?? row.teleop_pts),
+              },
+            }
+          : {}),
       };
     })
     .filter((m): m is MatchRecord => m !== null);
@@ -522,8 +547,10 @@ export async function fetchTimestoneFromDb(
       jugado: Boolean(r.jugado),
       red1: toNum(r.red1, 0),
       red2: toNum(r.red2, 0),
+      red3: toNum(r.red3, 0),
       blue1: toNum(r.blue1, 0),
       blue2: toNum(r.blue2, 0),
+      blue3: toNum(r.blue3, 0),
       redEst: toNum(r.red_est, 0),
       blueEst: toNum(r.blue_est, 0),
       redWinPct: toNum(r.red_win_pct, 50),
