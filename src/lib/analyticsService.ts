@@ -667,39 +667,77 @@ export async function buildAnalyticsPayload(opts: {
     };
   };
 
+  // Build authoritative set of teams that actually participated in this event
+  // so no-shows (registered but never scheduled/played) and stray DB/pit entries are excluded.
+  const officialParticipants = new Set<number>();
+  for (const m of toaData.matches) {
+    if (m.red1 > 0) officialParticipants.add(m.red1);
+    if (m.red2 > 0) officialParticipants.add(m.red2);
+    if (m.blue1 > 0) officialParticipants.add(m.blue1);
+    if (m.blue2 > 0) officialParticipants.add(m.blue2);
+  }
+  for (const m of ftcScoutData.matches) {
+    for (const t of m.teams) {
+      if (t.teamNumber > 0) officialParticipants.add(t.teamNumber);
+    }
+  }
+  for (const [teamNum, r] of toaData.rankings.entries()) {
+    if (teamNum > 0 && r.played > 0) officialParticipants.add(teamNum);
+  }
+  for (const [teamNum, fs] of ftcScoutData.teams.entries()) {
+    if (teamNum > 0 && (fs.qualMatchesPlayed > 0 || (fs.rank !== null && fs.rank > 0))) {
+      officialParticipants.add(teamNum);
+    }
+  }
+
+  const officialRoster = new Set<number>();
+  for (const [teamNum] of toaData.teams.entries()) {
+    if (teamNum > 0) officialRoster.add(teamNum);
+  }
+  for (const [teamNum] of ftcScoutData.teams.entries()) {
+    if (teamNum > 0) officialRoster.add(teamNum);
+  }
+
+  const isAllowedTeam = (teamNum: number): boolean => {
+    if (teamNum <= 0) return false;
+    if (officialParticipants.size > 0) return officialParticipants.has(teamNum);
+    if (officialRoster.size > 0) return officialRoster.has(teamNum);
+    return true;
+  };
+
   const seenTeams = new Set<number>();
   const teams: TeamAnalytics[] = [];
 
   for (const [teamNum] of matchesByTeam.entries()) {
-    if (!seenTeams.has(teamNum)) {
+    if (isAllowedTeam(teamNum) && !seenTeams.has(teamNum)) {
       seenTeams.add(teamNum);
       teams.push(buildTeamAnalytics(teamNum, teams.length + 1));
     }
   }
 
   for (const [teamNum] of pitByTeam.entries()) {
-    if (!seenTeams.has(teamNum)) {
+    if (isAllowedTeam(teamNum) && !seenTeams.has(teamNum)) {
       seenTeams.add(teamNum);
       teams.push(buildTeamAnalytics(teamNum, teams.length + 1));
     }
   }
 
   for (const [teamNum] of timestoneTeamMap.entries()) {
-    if (!seenTeams.has(teamNum)) {
+    if (isAllowedTeam(teamNum) && !seenTeams.has(teamNum)) {
       seenTeams.add(teamNum);
       teams.push(buildTeamAnalytics(teamNum, teams.length + 1));
     }
   }
 
   for (const [teamNum] of toaData.teams.entries()) {
-    if (!seenTeams.has(teamNum)) {
+    if (isAllowedTeam(teamNum) && !seenTeams.has(teamNum)) {
       seenTeams.add(teamNum);
       teams.push(buildTeamAnalytics(teamNum, teams.length + 1));
     }
   }
 
   for (const [teamNum] of ftcScoutData.teams.entries()) {
-    if (!seenTeams.has(teamNum)) {
+    if (isAllowedTeam(teamNum) && !seenTeams.has(teamNum)) {
       seenTeams.add(teamNum);
       teams.push(buildTeamAnalytics(teamNum, teams.length + 1));
     }
