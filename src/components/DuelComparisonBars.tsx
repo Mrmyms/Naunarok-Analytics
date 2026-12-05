@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface DuelMetric {
   label: string;
@@ -24,16 +25,16 @@ export default function DuelComparisonBars({
   metrics: DuelMetric[];
 }) {
   return (
-    <div className="panel">
-      <div className="panel-header">
-        <span className="panel-title">Comparativa Directa por Categoría</span>
-        <div className="tabular" style={{ display: 'flex', gap: '14px', fontSize: '11px', fontWeight: 800 }}>
+    <Card>
+      <CardHeader>
+        <CardTitle>Comparativa Directa por Categoría</CardTitle>
+        <div className="flex items-center gap-3.5 text-[11px] font-extrabold tabular">
           <span style={{ color: leftColor }}>■ {leftTitle}</span>
           <span style={{ color: rightColor }}>■ {rightTitle}</span>
         </div>
-      </div>
+      </CardHeader>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <CardContent className="space-y-2.5">
         {metrics.map((m) => {
           let leftPct = 50;
           if (m.leftVal === m.rightVal) {
@@ -52,40 +53,41 @@ export default function DuelComparisonBars({
           const rightWins = m.lowerIsBetter ? m.rightVal < m.leftVal : m.rightVal > m.leftVal;
 
           return (
-            <div key={m.label} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div className="tabular" style={{ display: 'grid', gridTemplateColumns: '80px 1fr 80px', alignItems: 'center', fontSize: '12px' }}>
-                <span style={{ fontWeight: leftWins ? 900 : 700, color: leftWins ? leftColor : 'var(--text-silver)' }}>
+            <div key={m.label} className="space-y-1">
+              <div className="grid grid-cols-[80px_1fr_80px] items-center text-xs tabular">
+                <span
+                  className={leftWins ? 'font-black' : 'font-bold text-slate-300'}
+                  style={leftWins ? { color: leftColor } : undefined}
+                >
                   {m.leftVal.toFixed(1)}
                   {m.unit || ''}
                 </span>
-                <span style={{ textAlign: 'center', fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <span className="text-center text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                   {m.label}
                 </span>
-                <span style={{ textAlign: 'right', fontWeight: rightWins ? 900 : 700, color: rightWins ? rightColor : 'var(--text-silver)' }}>
+                <span
+                  className={rightWins ? 'text-right font-black' : 'text-right font-bold text-slate-300'}
+                  style={rightWins ? { color: rightColor } : undefined}
+                >
                   {m.rightVal.toFixed(1)}
                   {m.unit || ''}
                 </span>
               </div>
 
-              <div
-                style={{
-                  height: '8px',
-                  width: '100%',
-                  background: '#090A0F',
-                  border: '1px solid #23283D',
-                  borderRadius: '999px',
-                  overflow: 'hidden',
-                  display: 'flex',
-                }}
-              >
-                <div style={{ width: `${leftPct}%`, background: leftColor, height: '100%', transition: 'width 220ms var(--ease-out)' }} />
-                <div style={{ width: `${100 - leftPct}%`, background: rightColor, height: '100%', transition: 'width 220ms var(--ease-out)' }} />
+              <div className="flex h-2 w-full overflow-hidden rounded-full border border-[#23283D] bg-[#090A0F]">
+                <div
+                  className="h-full transition-[width] duration-200"
+                  style={{ width: `${leftPct}%`, background: leftColor }}
+                />
+                <div
+                  className="h-full transition-[width] duration-200"
+                  style={{ width: `${100 - leftPct}%`, background: rightColor }}
+                />
               </div>
             </div>
           );
         })}
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
-

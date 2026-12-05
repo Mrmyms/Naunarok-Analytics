@@ -186,11 +186,61 @@ button,
   background: #343B59;
 }
 
-/* Cosmic subtle mesh backdrop */
+/* Cosmic Galaxy Backdrop (nebula + galactic core + starfield) */
 .beyonder-mesh {
+  position: relative;
+  isolation: isolate;
   background-image:
-    radial-gradient(ellipse 65% 40% at 15% -5%, rgba(168, 85, 247, 0.11), transparent),
-    radial-gradient(ellipse 55% 35% at 85% -10%, rgba(56, 189, 248, 0.09), transparent);
+    radial-gradient(ellipse 75% 48% at 18% 6%, rgba(168, 85, 247, 0.16), transparent 68%),
+    radial-gradient(ellipse 65% 42% at 84% 12%, rgba(56, 189, 248, 0.12), transparent 65%),
+    radial-gradient(ellipse 90% 50% at 52% 52%, rgba(99, 102, 241, 0.08), transparent 72%),
+    radial-gradient(ellipse 60% 35% at 78% 88%, rgba(168, 85, 247, 0.10), transparent 70%),
+    linear-gradient(125deg, transparent 18%, rgba(139, 92, 246, 0.05) 46%, rgba(56, 189, 248, 0.04) 56%, transparent 82%);
+}
+
+.beyonder-mesh::before,
+.beyonder-mesh::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.beyonder-mesh::before {
+  background-image:
+    radial-gradient(1px 1px at 24px 36px, rgba(248, 250, 252, 0.72), transparent),
+    radial-gradient(1px 1px at 88px 142px, rgba(226, 232, 240, 0.52), transparent),
+    radial-gradient(1.5px 1.5px at 152px 72px, rgba(233, 213, 255, 0.65), transparent),
+    radial-gradient(1px 1px at 184px 180px, rgba(186, 230, 253, 0.55), transparent),
+    radial-gradient(1px 1px at 54px 118px, rgba(248, 250, 252, 0.45), transparent);
+  background-size: 210px 210px;
+  opacity: 0.7;
+}
+
+.beyonder-mesh::after {
+  background-image:
+    radial-gradient(1.5px 1.5px at 42px 94px, rgba(255, 255, 255, 0.8), transparent),
+    radial-gradient(1px 1px at 140px 220px, rgba(192, 132, 252, 0.75), transparent),
+    radial-gradient(1.5px 1.5px at 265px 60px, rgba(125, 211, 252, 0.75), transparent),
+    radial-gradient(1px 1px at 210px 280px, rgba(248, 250, 252, 0.55), transparent);
+  background-size: 310px 310px;
+  opacity: 0.55;
+}
+
+@keyframes galaxyTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.75;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .beyonder-mesh::after {
+    animation: galaxyTwinkle 7s ease-in-out infinite;
+  }
 }
 
 /* Shared Cosmic Beyonder surface classes for chart, pit & match-finder modules */
@@ -420,5 +470,26 @@ button,
 @media (min-width: 640px) and (max-width: 1023px) {
   .match-finder-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    padding: 0 !important;
+  }
+
+  header,
+  footer,
+  nav,
+  .no-print,
+  .beyonder-mesh::before,
+  .beyonder-mesh::after {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
   }
 }

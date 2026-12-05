@@ -1,9 +1,22 @@
 'use client';
 
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, ArrowUpDown, Camera, Search } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Camera,
+  GitCompare,
+  HelpCircle,
+  LayoutGrid,
+  Search,
+  Table2,
+  X,
+} from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
+import { EquiposScatterPlot } from '@/components/EquiposScatterPlot';
 import {
   getTeamAutoOpr,
   getTeamDisplayName,
@@ -31,6 +44,38 @@ import { cn } from '@/lib/cn';
 
 type SubTab = 'rankings' | 'standings';
 type PresetId = 'ftsee' | 'biobuzz' | 'toa';
+type ViewMode = 'table' | 'map';
+
+function MiniSparkline({ history }: { history: TeamAnalytics['history'] }) {
+  if (!history || history.length < 2) {
+    return <span className="text-[10px] text-slate-500">—</span>;
+  }
+  const pts = history.slice(-5);
+  const vals = pts.map((m) => m.netScore);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const span = Math.max(1, max - min);
+  const w = 48;
+  const h = 18;
+  const coords = pts.map((m, i) => {
+    const x = 3 + (i / (pts.length - 1)) * (w - 6);
+    const y = h - 3 - ((m.netScore - min) / span) * (h - 6);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const rising = pts[pts.length - 1].netScore >= pts[0].netScore;
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="inline-block align-middle" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke={rising ? '#34D399' : '#94A3B8'}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords.join(' ')}
+      />
+    </svg>
+  );
+}
 type SortKey =
   | 'rank'
   | 'team'
@@ -102,6 +147,7 @@ export default function RankingsPage() {
   const searchParams = useSearchParams();
   const {
     eventCode,
+    season,
     payload,
     loading,
     myTeam,
@@ -117,6 +163,9 @@ export default function RankingsPage() {
 
   const [subTab, setSubTab] = useState<SubTab>('rankings');
   const [preset, setPreset] = useState<PresetId>('ftsee');
+  const [viewMode, setViewMode] = useState<ViewMode>('table');
+  const [showGlossary, setShowGlossary] = useState(false);
+  const [compareIds, setCompareIds] = useState<number[]>([]);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [roleFilter, setRoleFilter] = useState<'ALL' | RobotRole>('ALL');
@@ -233,6 +282,15 @@ export default function RankingsPage() {
     }
   };
 
+  const toggleCompare = (teamNum: number) => {
+    setCompareIds((prev) => {
+      if (prev.includes(teamNum)) return prev.filter((id) => id !== teamNum);
+      if (prev.length >= 4) return [...prev.slice(1), teamNum];
+      return [...prev, teamNum];
+    });
+  };
+
+  const seasonAmp = season !== 2026 ? `&season=${season}` : '';
   const hasActiveFilters =
     search.trim() !== '' ||
     roleFilter !== 'ALL' ||
@@ -333,12 +391,54 @@ export default function RankingsPage() {
                 value={preset}
                 onChange={setPreset}
                 options={[
-                  { id: 'ftsee', label: 'FTSee Pro' },
-                  { id: 'biobuzz', label: 'BIOBUZZ' },
-                  { id: 'toa', label: 'Oficial TOA' },
+                  { id: 'ftsee', label: 'Rendimiento' },
+                  { id: 'biobuzz', label: 'Scouting' },
+                  { id: 'toa', label: 'Comparativa' },
                 ]}
               />
+
+              <SegmentedTabs
+                value={viewMode}
+                onChange={setViewMode}
+                options={[
+                  { id: 'table', label: 'Tabla', icon: <Table2 className="h-3.5 w-3.5" aria-hidden="true" /> },
+                  { id: 'map', label: 'Mapa 2D', icon: <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" /> },
+                ]}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowGlossary((v) => !v)}
+                aria-expanded={showGlossary}
+                title="Qué significa cada métrica"
+                className={cn(
+                  'inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                  showGlossary
+                    ? 'border-purple-500/55 bg-purple-500/20 text-purple-200'
+                    : 'border-[#23283D] bg-[#131622] text-slate-400 hover:text-white'
+                )}
+              >
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Glosario</span>
+              </button>
             </div>
+
+            {showGlossary && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 rounded-lg border border-[#23283D] bg-[#090A0F]/80 p-2.5 text-[11px] text-slate-300">
+                <div>
+                  <span className="font-mono font-bold text-white">npOPR / BOPR:</span> Aporte ofensivo estimado sin faltas (Ridge sobre marcadores de alianza).
+                </div>
+                <div>
+                  <span className="font-mono font-bold text-white">DPR / CCWM:</span> Puntos permitidos al rival (menor mejor) y margen neto de contribución.
+                </div>
+                <div>
+                  <span className="font-mono font-bold text-white">SOS / Luck:</span> Fuerza de aliados menos fuerza de rivales (+ calendario favorable).
+                </div>
+                <div>
+                  <span className="font-mono font-bold text-white">EPA / Rel%:</span> Promedio neto capturado en pista y % de partidos 100% operativo.
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -384,14 +484,44 @@ export default function RankingsPage() {
             </div>
           </Card>
 
+          {viewMode === 'map' ? (
+            <EquiposScatterPlot
+              teams={filteredTeams}
+              myTeam={myTeam}
+              classificationByTeam={classificationByTeam}
+              onSelectTeam={openQuickPeek}
+            />
+          ) : (
+            <>
           {/* Desktop High-Density Table */}
           <Card className="hidden md:block overflow-hidden">
             <div className="max-h-[72vh] overflow-auto">
               <table className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-20 border-b border-[#23283D] bg-[#090A0F]/95 backdrop-blur-sm">
                   <tr>
-                    <SortHeader label="Rk" k="rank" align="left" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
-                    <SortHeader label="Equipo" k="team" align="left" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
+                    <th className="w-8 px-2 py-2.5 text-center text-[11px] font-bold uppercase text-slate-400">
+                      Cmp
+                    </th>
+                    <th
+                      className={cn(
+                        'sticky left-0 z-30 bg-[#090A0F]/95 whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider',
+                        sortKey === 'rank' ? 'text-purple-300' : 'text-slate-400'
+                      )}
+                    >
+                      <button type="button" onClick={() => handleSort('rank')} className="inline-flex items-center gap-1 cursor-pointer hover:text-white">
+                        <span>Rk</span>
+                      </button>
+                    </th>
+                    <th
+                      className={cn(
+                        'sticky left-[52px] z-30 bg-[#090A0F]/95 border-r border-[#23283D]/80 whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider',
+                        sortKey === 'team' ? 'text-purple-300' : 'text-slate-400'
+                      )}
+                    >
+                      <button type="button" onClick={() => handleSort('team')} className="inline-flex items-center gap-1 cursor-pointer hover:text-white">
+                        <span>Equipo</span>
+                      </button>
+                    </th>
                     <th className="px-2 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Pick
                     </th>
@@ -405,6 +535,9 @@ export default function RankingsPage() {
                         <SortHeader label="DPR" k="bdpr" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} title="Puntos permitidos (menor es mejor)" />
                         <SortHeader label="CCWM" k="bccwm" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} title="Contribución neta al margen" />
                         <SortHeader label="Piso–Techo" k="floor" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} title="Consistencia min–max y desviación estándar" />
+                        <th className="px-2 py-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Tend.
+                        </th>
                         <SortHeader label="SOS/Luck" k="luck" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} title="Fuerza de calendario (Aliados vs Rivales)" />
                         <th className="px-3 py-2.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-400">
                           W-L-T
@@ -419,6 +552,9 @@ export default function RankingsPage() {
                         <SortHeader label="Teleop" k="tele" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                         <SortHeader label="Balancín" k="balancin" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                         <SortHeader label="Flor" k="flor" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
+                        <th className="px-2 py-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Tend.
+                        </th>
                         <SortHeader label="Rel%" k="reliability" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                         <SortHeader label="Faltas" k="fouls" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                       </>
@@ -457,20 +593,43 @@ export default function RankingsPage() {
                     const rel = getTeamReliability(t);
                     const isMine = t.team === myTeam;
 
+                    const isCompared = compareIds.includes(t.team);
+
                     return (
                       <tr
                         key={t.team}
                         className={cn(
                           'transition-colors hover:bg-[#131622]',
                           isMine && 'bg-purple-500/8',
+                          isCompared && 'bg-purple-500/12',
                           tag === 'drafted' && 'opacity-50'
                         )}
                       >
-                        <td className={cn('px-3 py-2.5 font-mono font-bold text-slate-400', sortKey === 'rank' && 'bg-purple-500/[0.04]')}>
+                        <td className="px-2 py-2.5 text-center">
+                          <input
+                            type="checkbox"
+                            aria-label={`Comparar equipo #${t.team}`}
+                            checked={isCompared}
+                            onChange={() => toggleCompare(t.team)}
+                            className="h-3.5 w-3.5 rounded border-[#343B59] bg-[#131622] accent-purple-500 cursor-pointer"
+                          />
+                        </td>
+
+                        <td
+                          className={cn(
+                            'sticky left-0 z-10 bg-[#0E1018] px-3 py-2.5 font-mono font-bold text-slate-400',
+                            sortKey === 'rank' && 'bg-[#141524]'
+                          )}
+                        >
                           #{t.ftcScout?.rank ?? t.toa?.rank ?? t.rank}
                         </td>
 
-                        <td className={cn('px-3 py-2.5', sortKey === 'team' && 'bg-purple-500/[0.04]')}>
+                        <td
+                          className={cn(
+                            'sticky left-[52px] z-10 bg-[#0E1018] border-r border-[#23283D]/80 px-3 py-2.5',
+                            sortKey === 'team' && 'bg-[#141524]'
+                          )}
+                        >
                           <button
                             type="button"
                             onClick={() => openQuickPeek(t.team)}
@@ -495,7 +654,7 @@ export default function RankingsPage() {
                               )}
                             </div>
                             {name && (
-                              <div className="truncate text-[11px] text-slate-400 max-w-[210px]">
+                              <div className="truncate text-[11px] text-slate-400 max-w-[200px]">
                                 {name}
                               </div>
                             )}
@@ -568,6 +727,9 @@ export default function RankingsPage() {
                                 '—'
                               )}
                             </td>
+                            <td className="px-2 py-2.5 text-center">
+                              <MiniSparkline history={t.history} />
+                            </td>
                             <td className={cn('px-3 py-2.5 text-right font-mono text-slate-300', sortKey === 'luck' && 'bg-purple-500/[0.04]')}>
                               {t.scheduleLuck ? (
                                 <span title={`Aliados ${t.scheduleLuck.allyAvg} vs Rivales ${t.scheduleLuck.oppAvg}`}>
@@ -601,6 +763,9 @@ export default function RankingsPage() {
                             </td>
                             <td className={cn('px-3 py-2.5 text-right font-mono text-slate-300', sortKey === 'flor' && 'bg-purple-500/[0.04]')}>
                               {t.florAvg.toFixed(1)}
+                            </td>
+                            <td className="px-2 py-2.5 text-center">
+                              <MiniSparkline history={t.history} />
                             </td>
                             <td
                               className={cn(
@@ -668,7 +833,31 @@ export default function RankingsPage() {
               const tagMeta = PICK_TAG_META[tag];
               const npOpr = getTeamNpOpr(t);
               const auOpr = getTeamAutoOpr(t);
+              const teOpr = getTeamTeleOpr(t);
               const rel = getTeamReliability(t);
+
+              const mobileStats =
+                preset === 'ftsee'
+                  ? [
+                      { label: 'npOPR', val: npOpr !== null ? npOpr.toFixed(1) : '—', bold: true },
+                      { label: 'auOPR', val: auOpr !== null ? auOpr.toFixed(1) : '—' },
+                      { label: 'teOPR', val: teOpr !== null ? teOpr.toFixed(1) : '—' },
+                      { label: 'Rel%', val: rel !== null ? `${rel.toFixed(0)}%` : '—', warn: rel !== null && rel < 70 },
+                    ]
+                  : preset === 'biobuzz'
+                    ? [
+                        { label: 'EPA', val: getTeamEpa(t).toFixed(1), bold: true },
+                        { label: 'Auto', val: t.autoAvg.toFixed(1) },
+                        { label: 'Tele', val: t.teleAvg.toFixed(1) },
+                        { label: 'Faltas', val: t.matchesPlayed > 0 ? t.foulsAvg.toFixed(1) : '—', warn: t.matchesPlayed > 0 && t.foulsAvg > 15 },
+                      ]
+                    : [
+                        { label: 'EPA', val: t.epaNetAvg.toFixed(1), bold: true },
+                        { label: 'BOPR', val: t.bopr?.bopr !== undefined ? t.bopr.bopr.toFixed(1) : '—' },
+                        { label: 'TOA np', val: t.toa?.toaNpOpr !== undefined ? t.toa.toaNpOpr.toFixed(1) : '—' },
+                        { label: 'TOA OPR', val: t.toa?.toaOpr !== undefined ? t.toa.toaOpr.toFixed(1) : '—' },
+                      ];
+
               return (
                 <Card
                   key={t.team}
@@ -720,40 +909,56 @@ export default function RankingsPage() {
                   </div>
 
                   <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center tabular">
-                    <div className="rounded bg-[#131622] px-1.5 py-1">
-                      <div className="text-[9px] text-slate-400">npOPR</div>
-                      <div className="font-mono text-xs font-black text-white">
-                        {npOpr !== null ? npOpr.toFixed(1) : '—'}
+                    {mobileStats.map((st) => (
+                      <div key={st.label} className="rounded bg-[#131622] px-1.5 py-1">
+                        <div className="text-[9px] text-slate-400">{st.label}</div>
+                        <div
+                          className={cn(
+                            'font-mono text-xs',
+                            st.bold ? 'font-black text-white' : 'font-bold',
+                            st.warn ? 'text-amber-300' : !st.bold && 'text-slate-200'
+                          )}
+                        >
+                          {st.val}
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded bg-[#131622] px-1.5 py-1">
-                      <div className="text-[9px] text-slate-400">EPA</div>
-                      <div className="font-mono text-xs font-bold text-slate-200">
-                        {getTeamEpa(t).toFixed(1)}
-                      </div>
-                    </div>
-                    <div className="rounded bg-[#131622] px-1.5 py-1">
-                      <div className="text-[9px] text-slate-400">Auto</div>
-                      <div className="font-mono text-xs font-bold text-slate-200">
-                        {auOpr !== null ? auOpr.toFixed(1) : t.autoAvg.toFixed(1)}
-                      </div>
-                    </div>
-                    <div className="rounded bg-[#131622] px-1.5 py-1">
-                      <div className="text-[9px] text-slate-400">Rel%</div>
-                      <div
-                        className={cn(
-                          'font-mono text-xs font-bold',
-                          rel === null ? 'text-slate-400' : rel < 70 ? 'text-amber-300' : 'text-slate-200'
-                        )}
-                      >
-                        {rel !== null ? `${rel.toFixed(0)}%` : '—'}
-                      </div>
-                    </div>
+                    ))}
                   </div>
                 </Card>
               );
             })}
           </div>
+            </>
+          )}
+
+          {/* Floating Multi-Team Compare Bar */}
+          {compareIds.length > 0 && (
+            <div className="fixed bottom-18 md:bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 rounded-xl border border-purple-500/45 bg-[#0E1018]/95 backdrop-blur-md px-3.5 py-2 shadow-2xl">
+              <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-white">
+                {compareIds.map((id) => (
+                  <span key={id} className="rounded bg-purple-500/20 px-2 py-0.5 text-purple-200">
+                    #{id}
+                  </span>
+                ))}
+              </div>
+              {compareIds.length >= 2 && (
+                <Link href={`/e/${eventCode}/team/${compareIds[0]}?compare=${compareIds[1]}${seasonAmp}`}>
+                  <Button variant="primary" size="sm">
+                    <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
+                    Comparar
+                  </Button>
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setCompareIds([])}
+                aria-label="Limpiar selección de comparación"
+                className="rounded-md p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </>
       )}
 

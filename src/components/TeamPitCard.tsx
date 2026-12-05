@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import type { TeamAnalytics } from '@/lib/types';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '—';
@@ -50,36 +52,38 @@ export function PitComparePanel({
   ];
 
   return (
-    <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-      <div className="panel-header" style={{ padding: '14px 16px', marginBottom: 0 }}>
-        <span className="panel-title">Pit Comparativa</span>
-        <span className="tabular" style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)' }}>
+    <Card className="overflow-hidden">
+      <CardHeader>
+        <CardTitle>Pit Comparativa</CardTitle>
+        <span className="text-[11px] font-extrabold text-slate-400 tabular">
           #{left.team} vs #{right.team}
         </span>
-      </div>
-      <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
-        <table className="rag-table">
-          <thead>
+      </CardHeader>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-xs tabular">
+          <thead className="border-b border-[#23283D] bg-[#090A0F]/70 text-[11px] uppercase text-slate-400">
             <tr>
-              <th style={{ textAlign: 'left', paddingLeft: '14px' }}>Especificación</th>
-              <th style={{ color: '#E11D48' }}>#{left.team}</th>
-              <th style={{ color: '#38BDF8' }}>#{right.team}</th>
+              <th className="px-3.5 py-2 text-left">Especificación</th>
+              <th className="px-3.5 py-2 text-left text-rose-300">#{left.team}</th>
+              <th className="px-3.5 py-2 text-left text-sky-300">#{right.team}</th>
             </tr>
           </thead>
-          <tbody className="tabular">
+          <tbody className="divide-y divide-[#23283D]/60">
             {rows.map((row) => (
-              <tr key={row.label} style={{ cursor: 'default' }}>
-                <td style={{ textAlign: 'left', paddingLeft: '14px', color: 'var(--text-muted)', fontWeight: 700 }}>
-                  {row.label}
+              <tr key={row.label} className="hover:bg-[#131622]">
+                <td className="px-3.5 py-2 font-bold text-slate-400">{row.label}</td>
+                <td className={row.l === '—' ? 'px-3.5 py-2 text-slate-500' : 'px-3.5 py-2 text-slate-100'}>
+                  {row.l}
                 </td>
-                <td style={{ color: row.l === '—' ? 'var(--text-muted)' : 'var(--text-white)' }}>{row.l}</td>
-                <td style={{ color: row.r === '—' ? 'var(--text-muted)' : 'var(--text-white)' }}>{row.r}</td>
+                <td className={row.r === '—' ? 'px-3.5 py-2 text-slate-500' : 'px-3.5 py-2 text-slate-100'}>
+                  {row.r}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -89,26 +93,12 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
 
   if (!pit) {
     return (
-      <div
-        className="panel"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '10px',
-          borderStyle: 'dashed',
-        }}
-      >
+      <Card className="border-dashed p-4 flex flex-wrap items-center justify-between gap-2.5">
         <div>
-          <div className="panel-title" style={{ color: 'var(--text-silver)' }}>
-            Pit · #{team.team}
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Sin ficha de Pit.
-          </div>
+          <div className="text-sm font-bold text-slate-200">Pit · #{team.team}</div>
+          <div className="mt-1 text-xs text-slate-400">Sin ficha de Pit.</div>
         </div>
-      </div>
+      </Card>
     );
   }
 
@@ -118,54 +108,27 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
 
   return (
     <>
-      <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {/* Header */}
-        <div
-          className="panel-header"
-          style={{ marginBottom: 0, flexWrap: 'wrap', gap: '8px' }}
-        >
+      <Card>
+        <CardHeader>
           <div>
-            <span className="panel-title">
+            <CardTitle>
               Pit · #{team.team}
               {pit.teamName ? ` — ${pit.teamName}` : ''}
-            </span>
-            <div className="tabular" style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-              Scout: <strong style={{ color: 'var(--text-silver)' }}>{pit.scouter || '—'}</strong>
+            </CardTitle>
+            <div className="mt-0.5 text-[11px] text-slate-400 tabular">
+              Scout: <strong className="text-slate-200">{pit.scouter || '—'}</strong>
               {pit.timestamp ? ` • ${pit.timestamp}` : ''}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {pit.preferredRole && (
-              <span
-                style={{
-                  background: 'rgba(168, 85, 247, 0.16)',
-                  border: '1px solid rgba(168, 85, 247, 0.45)',
-                  color: 'var(--bey-purple)',
-                  borderRadius: '4px',
-                  padding: '4px 8px',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                }}
-              >
-                {pit.preferredRole}
-              </span>
-            )}
-            <span
-              className="tabular"
-              style={{
-                background: photos.length > 0 ? 'rgba(56, 189, 248, 0.14)' : 'var(--bg-carbon)',
-                border: `1px solid ${photos.length > 0 ? 'rgba(56, 189, 248, 0.45)' : 'var(--border-steel)'}`,
-                color: photos.length > 0 ? 'var(--bey-cyan)' : 'var(--text-muted)',
-                borderRadius: '4px',
-                padding: '4px 8px',
-                fontSize: '11px',
-                fontWeight: 800,
-              }}
-            >
+          <div className="flex flex-wrap items-center gap-2">
+            {pit.preferredRole && <Badge variant="purple">{pit.preferredRole}</Badge>}
+            <Badge variant={photos.length > 0 ? 'cyan' : 'default'}>
               {photos.length} foto{photos.length === 1 ? '' : 's'}
-            </span>
+            </Badge>
           </div>
-        </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
 
         {/* Galería de Fotos */}
         {photos.length > 0 && (
@@ -441,7 +404,8 @@ export default function TeamPitCard({ team }: { team: TeamAnalytics }) {
             </div>
           </div>
         </div>
-      </div>
+        </CardContent>
+      </Card>
 
       {/* Lightbox interactivo para fotos */}
       <PitLightboxEffects

@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   PointerSensor,
@@ -29,12 +28,15 @@ import {
   ListChecks,
   MessageSquare,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Sparkles,
+  Undo2,
   UserCheck,
 } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
+import { findBestPartners } from '@/lib/allianceMatcher';
 import {
   getTeamDisplayName,
   getTeamEpa,
@@ -313,7 +315,6 @@ function SortablePickRow({
 export default function PicklistWarRoomPage() {
   const {
     eventCode,
-    season,
     payload,
     loading,
     myTeam,
@@ -331,12 +332,26 @@ export default function PicklistWarRoomPage() {
     openQuickPeek,
     announce,
   } = useBeyonder();
-  const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
 
   const [allianceMode, setAllianceMode] = useState(false);
   const [poolSearch, setPoolSearch] = useState('');
+  const [poolSort, setPoolSort] = useState<'opr' | 'synergy'>('opr');
   const deferredPoolSearch = useDeferredValue(poolSearch);
   const [copied, setCopied] = useState(false);
+  const [confirmSeed, setConfirmSeed] = useState(false);
+  const [undoToast, setUndoToast] = useState<{
+    teamNumber: number;
+    prevTag: PickTag;
+    prevOrder: number;
+    label: string;
+  } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    };
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -344,6 +359,39 @@ export default function PicklistWarRoomPage() {
   );
 
   const myTeamData = teamMap.get(myTeam);
+
+  const standingsMap = useMemo(() => {
+    const m = new Map<number, { rankProyectado: number; probTop4Pct: number }>();
+    for (const s of payload?.timestone?.standings || []) {
+      m.set(s.team, { rankProyectado: s.rankProyectado, probTop4Pct: s.probTop4Pct });
+    }
+    return m;
+  }, [payload?.timestone?.standings]);
+
+  const synergyByTeam = useMemo(() => {
+    const map = new Map<number, { score: number; hasAutoCollision: boolean; tierLabel: string }>();
+    if (!myTeamData || !payload?.teams?.length) return map;
+    const pickTagsRec: Record<number, PickTag> = {};
+    for (const [k, v] of picklistMap.entries()) {
+      pickTagsRec[k] = v.tag as PickTag;
+    }
+    const recs = findBestPartners({
+      captain: myTeamData,
+      allTeams: payload.teams,
+      mode: 'balanced',
+      pickTags: pickTagsRec,
+      excludeDrafted: false,
+      excludeAvoid: false,
+    });
+    for (const r of recs) {
+      map.set(r.team.team, {
+        score: r.compatibilityScore,
+        hasAutoCollision: r.hasAutoCollision,
+        tierLabel: r.tierLabel,
+      });
+    }
+    return map;
+  }, [myTeamData, payload?.teams, picklistMap]);
 
   const orderedPicklist = useMemo(() => {
     return picklistEntries
@@ -369,8 +417,15 @@ export default function PicklistWarRoomPage() {
         }
         return true;
       })
-      .sort((a, b) => (getTeamNpOpr(b) ?? getTeamEpa(b)) - (getTeamNpOpr(a) ?? getTeamEpa(a)));
-  }, [payload?.teams, picklistMap, deferredPoolSearch]);
+      .sort((a, b) => {
+        if (poolSort === 'synergy' && myTeamData) {
+          const sa = synergyByTeam.get(a.team)?.score ?? 0;
+          const sb = synergyByTeam.get(b.team)?.score ?? 0;
+          if (Math.abs(sb - sa) > 0.05) return sb - sa;
+        }
+        return (getTeamNpOpr(b) ?? getTeamEpa(b)) - (getTeamNpOpr(a) ?? getTeamEpa(a));
+      });
+  }, [payload?.teams, picklistMap, deferredPoolSearch, poolSort, myTeamData, synergyByTeam]);
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -393,7 +448,32 @@ export default function PicklistWarRoomPage() {
     announce(`Equipo movido a posición ${nextIdx + 1}`);
   };
 
+  const handleTagWithUndo = async (teamNum: number, nextTag: PickTag) => {
+    const existing = picklistMap.get(teamNum);
+    const prevTag = (existing?.tag || 'none') as PickTag;
+    const prevOrder = existing?.rankOrder ?? orderedPicklist.length + 1;
+
+    await upsertPicklist(teamNum, { tag: nextTag });
+
+    if ((nextTag === 'drafted' || nextTag === 'none') && prevTag !== nextTag) {
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      setUndoToast({
+        teamNumber: teamNum,
+        prevTag,
+        prevOrder,
+        label: nextTag === 'drafted' ? `#${teamNum} marcado Drafted` : `#${teamNum} quitado`,
+      });
+      undoTimerRef.current = setTimeout(() => setUndoToast(null), 5000);
+    }
+  };
+
   const handleAutoSeedTop16 = async () => {
+    if (orderedPicklist.length > 0 && !confirmSeed) {
+      setConfirmSeed(true);
+      setTimeout(() => setConfirmSeed(false), 5000);
+      return;
+    }
+    setConfirmSeed(false);
     const top16 = [...(payload?.teams || [])]
       .filter((t) => t.team !== myTeam)
       .sort((a, b) => {
@@ -442,7 +522,7 @@ export default function PicklistWarRoomPage() {
   return (
     <div className="space-y-3.5">
       {/* Header & War Room Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <ListChecks className="h-5 w-5 text-emerald-400" aria-hidden="true" />
           <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">
@@ -454,13 +534,6 @@ export default function PicklistWarRoomPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/e/${eventCode}/simulator${seasonSuffix}`}>
-            <Button variant="secondary" size="sm">
-              <Sparkles className="h-3.5 w-3.5 text-purple-400" aria-hidden="true" />
-              Simulador 2v2
-            </Button>
-          </Link>
-
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#23283D] bg-[#131622] px-2.5 h-8 focus-within:ring-2 focus-within:ring-purple-400">
             <UserCheck className="h-3.5 w-3.5 text-purple-400" aria-hidden="true" />
             <input
@@ -481,9 +554,13 @@ export default function PicklistWarRoomPage() {
             {allianceMode ? 'Selección: ON' : 'Selección'}
           </Button>
 
-          <Button variant="secondary" size="sm" onClick={handleAutoSeedTop16}>
+          <Button
+            variant={confirmSeed ? 'danger' : 'secondary'}
+            size="sm"
+            onClick={handleAutoSeedTop16}
+          >
             <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-            Auto Top 16
+            {confirmSeed ? '¿Reemplazar orden?' : 'Auto Top 16'}
           </Button>
 
           {draftedCount > 0 && (
@@ -497,11 +574,16 @@ export default function PicklistWarRoomPage() {
             {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
             {copied ? 'Copiado' : 'Copiar'}
           </Button>
+
+          <Button variant="ghost" size="sm" onClick={() => window.print()} title="Imprimir hoja de selección">
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Imprimir</span>
+          </Button>
         </div>
       </div>
 
       {/* 2-Column War Room */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Ordered Picklist */}
         <div className="lg:col-span-7 space-y-2.5">
           <Card>
@@ -548,7 +630,7 @@ export default function PicklistWarRoomPage() {
                             tierColor={cls?.tierColor}
                             tierBg={cls?.tierBg}
                             allianceMode={allianceMode}
-                            onTagChange={(teamNum, tag) => upsertPicklist(teamNum, { tag })}
+                            onTagChange={handleTagWithUndo}
                             onNoteSave={(teamNum, notes) => upsertPicklist(teamNum, { notes })}
                             onMove={handleMove}
                             onOpenQuickPeek={openQuickPeek}
@@ -568,6 +650,28 @@ export default function PicklistWarRoomPage() {
           <Card>
             <CardHeader>
               <CardTitle>Disponibles ({availablePool.length})</CardTitle>
+              <div className="inline-flex rounded-lg border border-[#23283D] bg-[#131622] p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setPoolSort('opr')}
+                  className={cn(
+                    'rounded-md px-2 py-1 cursor-pointer transition-colors',
+                    poolSort === 'opr' ? 'bg-purple-500/20 text-purple-200' : 'text-slate-400 hover:text-white'
+                  )}
+                >
+                  npOPR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPoolSort('synergy')}
+                  className={cn(
+                    'rounded-md px-2 py-1 cursor-pointer transition-colors',
+                    poolSort === 'synergy' ? 'bg-purple-500/20 text-purple-200' : 'text-slate-400 hover:text-white'
+                  )}
+                >
+                  Sinergia #{myTeam}
+                </button>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="relative">
@@ -588,13 +692,17 @@ export default function PicklistWarRoomPage() {
                   const cls = classificationByTeam.get(t.team);
                   const npOpr = getTeamNpOpr(t);
                   const synergy = computeSynergyBadge(myTeamData, t);
+                  const synScore = synergyByTeam.get(t.team);
+                  const standing = standingsMap.get(t.team);
+                  const likelyCaptain =
+                    standing && (standing.rankProyectado <= 4 || standing.probTop4Pct >= 65);
                   return (
                     <div
                       key={t.team}
                       className="flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-[#131622]"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => openQuickPeek(t.team)}
@@ -610,9 +718,22 @@ export default function PicklistWarRoomPage() {
                               {cls.tier}
                             </span>
                           )}
-                          <span className="font-mono text-[11px] font-bold text-sky-300 tabular">
+                          <span className="font-mono text-[11px] font-bold text-slate-200 tabular">
                             {npOpr !== null ? npOpr.toFixed(1) : getTeamEpa(t).toFixed(1)}
                           </span>
+                          {synScore && (
+                            <span className="rounded border border-purple-500/35 bg-purple-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-200 tabular">
+                              {synScore.score.toFixed(0)}%
+                            </span>
+                          )}
+                          {likelyCaptain && (
+                            <span
+                              title={`Proyectado #${standing.rankProyectado} (${standing.probTop4Pct.toFixed(0)}% Top 4)`}
+                              className="rounded border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                            >
+                              Top4
+                            </span>
+                          )}
                           {synergy && (
                             <Badge variant={synergy.tone}>
                               {synergy.conflict && <AlertTriangle className="h-2.5 w-2.5" />}
@@ -644,7 +765,7 @@ export default function PicklistWarRoomPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => upsertPicklist(t.team, { tag: 'drafted' })}
+                          onClick={() => handleTagWithUndo(t.team, 'drafted')}
                           title="Marcar como ya elegido por otra alianza"
                         >
                           Drafted
@@ -657,6 +778,84 @@ export default function PicklistWarRoomPage() {
             </CardContent>
           </Card>
         </div>
+      </div>
+
+      {/* Undo Toast */}
+      {undoToast && (
+        <div
+          role="status"
+          className="no-print fixed bottom-18 md:bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border border-[#343B59] bg-[#0E1018]/95 backdrop-blur-md px-4 py-2.5 text-xs shadow-2xl"
+        >
+          <span className="font-semibold text-slate-200">{undoToast.label}</span>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={async () => {
+              const t = undoToast;
+              setUndoToast(null);
+              await upsertPicklist(t.teamNumber, {
+                tag: t.prevTag,
+                rankOrder: t.prevOrder,
+              });
+            }}
+          >
+            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> Deshacer
+          </Button>
+        </div>
+      )}
+
+      {/* Clean 1-page Print View */}
+      <div className="hidden print-only space-y-3 text-black">
+        <div className="flex items-baseline justify-between border-b border-slate-300 pb-2">
+          <h2 className="text-lg font-black">
+            THE BEYONDER · Picklist {eventCode} (Equipo #{myTeam})
+          </h2>
+          <span className="text-xs text-slate-600">
+            {orderedPicklist.filter((e) => e.tag !== 'drafted' && e.tag !== 'avoid').length} disponibles
+          </span>
+        </div>
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-400 text-left">
+              <th className="py-1.5 pr-2">#</th>
+              <th className="py-1.5 pr-2">Equipo</th>
+              <th className="py-1.5 pr-2">Tag</th>
+              <th className="py-1.5 pr-2">Rol / Zona</th>
+              <th className="py-1.5 pr-2 text-right">npOPR</th>
+              <th className="py-1.5 pr-2 text-right">Rel%</th>
+              <th className="py-1.5">Notas</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orderedPicklist
+              .filter((e) => e.tag !== 'drafted' && e.tag !== 'avoid')
+              .map((entry, idx) => {
+                const t = teamMap.get(entry.teamNumber);
+                const opr = getTeamNpOpr(t);
+                const rel = getTeamReliability(t);
+                const role = t ? detectRobotRole(t).role : '—';
+                return (
+                  <tr key={entry.teamNumber} className="border-b border-slate-200">
+                    <td className="py-1 pr-2 font-mono font-bold">{idx + 1}</td>
+                    <td className="py-1 pr-2 font-mono font-bold">
+                      #{entry.teamNumber} {getTeamDisplayName(t) ? `— ${getTeamDisplayName(t)}` : ''}
+                    </td>
+                    <td className="py-1 pr-2 uppercase font-bold">{entry.tag}</td>
+                    <td className="py-1 pr-2">
+                      {role} · Zona {t?.topStartPos || '—'}
+                    </td>
+                    <td className="py-1 pr-2 text-right font-mono">
+                      {opr !== null ? opr.toFixed(1) : '—'}
+                    </td>
+                    <td className="py-1 pr-2 text-right font-mono">
+                      {rel !== null ? `${rel.toFixed(0)}%` : '—'}
+                    </td>
+                    <td className="py-1">{entry.notes || '—'}</td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

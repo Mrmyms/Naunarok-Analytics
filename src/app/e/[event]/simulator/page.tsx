@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, ListChecks, Sparkles, Swords, Zap } from 'lucide-react';
+import { AlertTriangle, Sparkles, Swords, Zap } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
 import AllianceMatchFinder from '@/components/AllianceMatchFinder';
 import RagnarokFieldHeatmap, { type FieldMarker } from '@/components/RagnarokFieldHeatmap';
@@ -29,7 +29,6 @@ export default function SimulatorPage() {
   const router = useRouter();
   const {
     eventCode,
-    season,
     payload,
     loading,
     myTeam,
@@ -38,7 +37,6 @@ export default function SimulatorPage() {
     upsertPicklist,
     picklistEntries,
   } = useBeyonder();
-  const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
 
   const [tab, setTab] = useState<SimTab>('perfect');
 
@@ -150,26 +148,17 @@ export default function SimulatorPage() {
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">
-          Simulador · {eventCode}
+          Sinergia · {eventCode}
         </h1>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/e/${eventCode}/picklist${seasonSuffix}`}>
-            <Button variant="secondary" size="sm">
-              <ListChecks className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              Picklist
-            </Button>
-          </Link>
-
-          <SegmentedTabs
-            value={tab}
-            onChange={setTab}
-            options={[
-              { id: 'perfect', label: 'Match Perfecto', icon: <Sparkles className="h-3.5 w-3.5 text-purple-400" aria-hidden="true" /> },
-              { id: 'playoffs', label: 'Simulador 2v2', icon: <Swords className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" /> },
-            ]}
-          />
-        </div>
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: 'perfect', label: 'Match Perfecto', icon: <Sparkles className="h-3.5 w-3.5 text-purple-400" aria-hidden="true" /> },
+            { id: 'playoffs', label: 'Simulador 2v2', icon: <Swords className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" /> },
+          ]}
+        />
       </div>
 
       {tab === 'perfect' ? (

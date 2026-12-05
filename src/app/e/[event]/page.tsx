@@ -1,17 +1,21 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ListChecks,
+  Maximize2,
   Shield,
   Swords,
+  TrendingUp,
   Trophy,
 } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
+import { DriveTeamModal } from '@/components/match/DriveTeamModal';
+import RagnarokFieldHeatmap, { type FieldMarker } from '@/components/RagnarokFieldHeatmap';
 import {
   buildUnifiedMatches,
   getTeamAutoOpr,
@@ -33,6 +37,7 @@ import { cn } from '@/lib/cn';
 export default function CommandCenterPage() {
   const {
     eventCode,
+    season,
     payload,
     loading,
     error,
@@ -43,6 +48,8 @@ export default function CommandCenterPage() {
     setEventPickerOpen,
     openQuickPeek,
   } = useBeyonder();
+
+  const [driveTeamOpen, setDriveTeamOpen] = useState(false);
 
   const teams = useMemo(() => payload?.teams || [], [payload]);
   const matches = useMemo(() => buildUnifiedMatches(payload), [payload]);
@@ -79,6 +86,33 @@ export default function CommandCenterPage() {
     return (payload?.timestone?.standings || []).slice(0, 6);
   }, [payload?.timestone?.standings]);
 
+  const myStanding = useMemo(() => {
+    return (payload?.timestone?.standings || []).find((s) => s.team === myTeam) || null;
+  }, [payload?.timestone?.standings, myTeam]);
+
+  const momentumRadar = useMemo(() => {
+    const rising = teams
+      .filter((t) => t.history.length >= 4)
+      .map((t) => {
+        const last3 = t.history.slice(-3);
+        const recentAvg = last3.reduce((s, m) => s + m.netScore, 0) / last3.length;
+        const delta = Math.round((recentAvg - t.epaNetAvg) * 10) / 10;
+        return { team: t, recentAvg: Math.round(recentAvg * 10) / 10, delta };
+      })
+      .filter((x) => x.delta >= 4)
+      .sort((a, b) => b.delta - a.delta)
+      .slice(0, 3);
+
+    const watchAlerts = teams
+      .filter((t) => {
+        const rel = getTeamReliability(t);
+        return (rel !== null && rel < 70) || (t.matchesPlayed > 0 && t.foulsAvg > 15);
+      })
+      .slice(0, 4);
+
+    return { rising, watchAlerts };
+  }, [teams]);
+
   if (loading && !payload) {
     return (
       <div className="space-y-4">
@@ -112,6 +146,8 @@ export default function CommandCenterPage() {
   }
 
   const base = `/e/${eventCode}`;
+  const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
+  const seasonAmp = season !== 2026 ? `&season=${season}` : '';
   const isExplorerOnly =
     (payload?.matchesCount ?? 0) === 0 &&
     !(payload?.timestone?.available ?? false) &&
@@ -141,6 +177,35 @@ export default function CommandCenterPage() {
     : matches.length > 0
       ? `${matches.filter((m) => m.played).length}/${matches.length}M`
       : '—';
+
+  const nextMatchMarkers: FieldMarker[] = [];
+  if (nextMatch) {
+    nextMatch.red.forEach((tid, idx) => {
+      const pos = teamMap.get(tid)?.topStartPos;
+      if (pos && pos !== '—') {
+        nextMatchMarkers.push({ slot: `R${idx + 1}`, team: tid, alliance: 'red', startPos: pos });
+      }
+    });
+    nextMatch.blue.forEach((tid, idx) => {
+      const pos = teamMap.get(tid)?.topStartPos;
+      if (pos && pos !== '—') {
+        nextMatchMarkers.push({ slot: `B${idx + 1}`, team: tid, alliance: 'blue', startPos: pos });
+      }
+    });
+  }
+
+  const oppNotesInNext: Array<{ team: number; match: number; note: string; status: string }> = [];
+  if (nextMatch && myAllianceInNext) {
+    const opps = myAllianceInNext === 'red' ? nextMatch.blue : nextMatch.red;
+    for (const tid of opps) {
+      const t = teamMap.get(tid);
+      const latest = t?.notes?.find((n) => n.note.trim().length > 0);
+      if (latest) {
+        oppNotesInNext.push({ team: tid, match: latest.match, note: latest.note, status: latest.status });
+      }
+      if (oppNotesInNext.length >= 2) break;
+    }
+  }
 
   return (
     <div className="space-y-3.5">
@@ -193,7 +258,7 @@ export default function CommandCenterPage() {
             </div>
             {myTeamData && (
               <Link
-                href={`${base}/team/${myTeam}`}
+                href={`${base}/team/${myTeam}${seasonSuffix}`}
                 className="inline-flex items-center gap-1 text-xs font-bold text-purple-300 hover:text-purple-200"
               >
                 Perfil <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -260,6 +325,30 @@ export default function CommandCenterPage() {
                     </div>
                   </div>
                 </div>
+
+                {myStanding && (
+                  <div className="rounded-lg border border-[#23283D] bg-[#090A0F]/60 p-2.5 space-y-1.5 tabular">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-300">
+                        Ruta al Top 4 · Proy. <span className="font-mono text-amber-300">#{myStanding.rankProyectado}</span>
+                      </span>
+                      <span className="font-mono text-slate-300">
+                        {myStanding.rpsReales.toFixed(1)} → <span className="font-bold text-white">{myStanding.rpsTotales.toFixed(1)} RP</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#131622]">
+                        <div
+                          className="h-full rounded-full bg-purple-500"
+                          style={{ width: `${Math.min(100, myStanding.probTop4Pct)}%` }}
+                        />
+                      </div>
+                      <span className="font-mono text-[11px] font-bold text-slate-200">
+                        {myStanding.probTop4Pct.toFixed(0)}% Top 4 · {myStanding.pjRestantes} rest.
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </CardContent>
@@ -282,12 +371,18 @@ export default function CommandCenterPage() {
               )}
             </div>
             {nextMatch && (
-              <Link
-                href={`${base}/match/${nextMatch.matchNum}`}
-                className="inline-flex items-center gap-1 text-xs font-bold text-sky-300 hover:text-sky-200"
-              >
-                Ver <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
+              <div className="flex items-center gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setDriveTeamOpen(true)}>
+                  <Maximize2 className="h-3 w-3 text-purple-300" aria-hidden="true" />
+                  Modo Drive Team
+                </Button>
+                <Link
+                  href={`${base}/match/${nextMatch.matchNum}${seasonSuffix}`}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-sky-300 hover:text-sky-200"
+                >
+                  Ver <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
             )}
           </CardHeader>
 
@@ -295,14 +390,15 @@ export default function CommandCenterPage() {
             {!nextMatch ? (
               <div className="flex flex-col items-center justify-center py-6 text-center text-xs text-slate-400 gap-2">
                 <p>Sin matches para #{myTeam}.</p>
-                <Link href={`${base}/matches`}>
+                <Link href={`${base}/matches${seasonSuffix}`}>
                   <Button variant="secondary" size="sm">
                     Ver horario
                   </Button>
                 </Link>
               </div>
             ) : (
-              <div className="space-y-3.5">
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                <div className="xl:col-span-7 space-y-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* Red */}
                   <div
@@ -441,6 +537,38 @@ export default function CommandCenterPage() {
                     )}
                   </div>
                 )}
+
+                {oppNotesInNext.length > 0 && (
+                  <div className="space-y-1.5 pt-1 border-t border-[#23283D]/70">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Notas recientes de rivales
+                    </div>
+                    {oppNotesInNext.map((n, i) => (
+                      <div
+                        key={`${n.team}-${n.match}-${i}`}
+                        className="rounded-lg border border-[#23283D] bg-[#131622] px-2.5 py-1.5 text-[11px] text-slate-300 leading-snug"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openQuickPeek(n.team)}
+                          className="font-mono font-bold text-white hover:underline cursor-pointer mr-1"
+                        >
+                          #{n.team}
+                        </button>
+                        <span className="text-slate-400 mr-1">(Q{n.match}):</span>
+                        <span>{n.note}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="xl:col-span-5 rounded-xl border border-[#23283D] bg-[#090A0F]/60 p-2.5">
+                <div className="mb-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Zonas Auto
+                </div>
+                <RagnarokFieldHeatmap markers={nextMatchMarkers} />
+              </div>
               </div>
             )}
           </CardContent>
@@ -457,7 +585,7 @@ export default function CommandCenterPage() {
               <CardTitle>Líderes</CardTitle>
             </div>
             <Link
-              href={`${base}/rankings`}
+              href={`${base}/rankings${seasonSuffix}`}
               className="text-xs font-bold text-purple-300 hover:text-purple-200 inline-flex items-center gap-1"
             >
               Todos <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -533,7 +661,7 @@ export default function CommandCenterPage() {
                 <CardTitle>Picklist</CardTitle>
               </div>
               <Link
-                href={`${base}/picklist`}
+                href={`${base}/picklist${seasonSuffix}`}
                 className="text-xs font-bold text-emerald-300 hover:text-emerald-200 inline-flex items-center gap-1"
               >
                 Abrir <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -543,7 +671,7 @@ export default function CommandCenterPage() {
               {activePicklist.length === 0 ? (
                 <div className="px-4 py-6 text-center text-xs text-slate-400">
                   Picklist vacío.{' '}
-                  <Link href={`${base}/picklist`} className="text-purple-300 font-semibold hover:underline">
+                  <Link href={`${base}/picklist${seasonSuffix}`} className="text-purple-300 font-semibold hover:underline">
                     Abrir Picklist →
                   </Link>
                 </div>
@@ -594,7 +722,7 @@ export default function CommandCenterPage() {
               <CardHeader>
                 <CardTitle>Top Standings</CardTitle>
                 <Link
-                  href={`${base}/rankings?sub=standings`}
+                  href={`${base}/rankings?sub=standings${seasonAmp}`}
                   className="text-xs font-bold text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
                 >
                   Todos <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -628,8 +756,88 @@ export default function CommandCenterPage() {
               </CardContent>
             </Card>
           )}
+
+          {(momentumRadar.rising.length > 0 || momentumRadar.watchAlerts.length > 0) && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                  <CardTitle>Radar de Rachas</CardTitle>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {momentumRadar.rising.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      En racha (últimos 3 matches)
+                    </div>
+                    <div className="space-y-1">
+                      {momentumRadar.rising.map((item) => (
+                        <button
+                          key={item.team.team}
+                          type="button"
+                          onClick={() => openQuickPeek(item.team.team)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#23283D] bg-[#131622] px-3 py-1.5 text-xs hover:border-purple-400 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono font-black text-white">#{item.team.team}</span>
+                            <span className="truncate text-slate-400">
+                              {getTeamDisplayName(item.team)}
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-emerald-300 tabular shrink-0">
+                            {item.recentAvg.toFixed(0)} (+{item.delta.toFixed(0)})
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {momentumRadar.watchAlerts.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Alertas de confiabilidad / faltas
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {momentumRadar.watchAlerts.map((t) => {
+                        const rel = getTeamReliability(t);
+                        return (
+                          <button
+                            key={t.team}
+                            type="button"
+                            onClick={() => openQuickPeek(t.team)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] font-bold text-amber-200 hover:border-amber-400 cursor-pointer"
+                          >
+                            <span>#{t.team}</span>
+                            <span className="text-amber-300/90 font-normal">
+                              {rel !== null && rel < 70
+                                ? `${rel.toFixed(0)}% Rel`
+                                : `${t.foulsAvg.toFixed(0)} Faltas`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
+
+      {nextMatch && (
+        <DriveTeamModal
+          open={driveTeamOpen}
+          onClose={() => setDriveTeamOpen(false)}
+          match={nextMatch}
+          myTeam={myTeam}
+          teamMap={teamMap}
+          markers={nextMatchMarkers}
+          partnerConflict={partnerConflict}
+        />
+      )}
     </div>
   );
 }

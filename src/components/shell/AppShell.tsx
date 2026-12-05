@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Swords,
   Trophy,
   UploadCloud,
@@ -65,10 +66,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     {
       href: `${base}/picklist${seasonSuffix}`,
       path: `${base}/picklist`,
-      label: 'Alianzas',
+      label: 'Picklist',
       icon: ListChecks,
       exact: false,
-      matchPrefix: `${base}/simulator`,
+    },
+    {
+      href: `${base}/simulator${seasonSuffix}`,
+      path: `${base}/simulator`,
+      label: 'Sinergia',
+      icon: Sparkles,
+      exact: false,
     },
   ];
 
@@ -337,7 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         aria-label="Navegación móvil"
       >
-        <div className="grid grid-cols-4 h-15">
+        <div className="grid grid-cols-5 h-15">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = isNavActive(item);
@@ -346,13 +353,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors',
+                  'flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors',
                   active ? 'text-purple-300' : 'text-slate-400 hover:text-slate-200'
                 )}
               >
                 <div
                   className={cn(
-                    'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+                    'flex h-7 w-11 items-center justify-center rounded-full transition-colors',
                     active ? 'bg-purple-500/20 text-purple-300' : 'bg-transparent'
                   )}
                 >

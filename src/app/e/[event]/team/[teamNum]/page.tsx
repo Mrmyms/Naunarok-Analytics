@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Check, GitCompare, Share2 } from 'lucide-react';
+import { ArrowLeft, Camera, Check, GitCompare, Share2 } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
 import DistributionBars from '@/components/DistributionBars';
 import DuelComparisonBars from '@/components/DuelComparisonBars';
@@ -40,8 +40,10 @@ export default function TeamProfilePage() {
 
   const {
     eventCode,
+    season,
     payload,
     loading,
+    myTeam,
     teamMap,
     classificationByTeam,
     picklistMap,
@@ -63,13 +65,15 @@ export default function TeamProfilePage() {
 
   const teams = useMemo(() => payload?.teams || [], [payload]);
   const base = `/e/${eventCode}`;
+  const seasonSuffix = season !== 2026 ? `?season=${season}` : '';
+  const seasonAmp = season !== 2026 ? `&season=${season}` : '';
 
   const handleCompareChange = (nextVal: string) => {
     const nextNum = Number(nextVal);
     if (nextNum > 0 && nextNum !== teamNum) {
-      router.replace(`${base}/team/${teamNum}?compare=${nextNum}`);
+      router.replace(`${base}/team/${teamNum}?compare=${nextNum}${seasonAmp}`);
     } else {
-      router.replace(`${base}/team/${teamNum}`);
+      router.replace(`${base}/team/${teamNum}${seasonSuffix}`);
     }
   };
 
@@ -118,14 +122,28 @@ export default function TeamProfilePage() {
   const teOpr = getTeamTeleOpr(team);
   const rel = getTeamReliability(team);
   const name = getTeamDisplayName(team);
+  const heroPhoto = team.pit?.photos?.[0];
+  const myTeamData = teamMap.get(myTeam);
+  const verdictParts: string[] = [role.role];
+  if (team.topStartPos && team.topStartPos !== '—') verdictParts.push(`Zona ${team.topStartPos}`);
+  if (rel !== null) verdictParts.push(`${rel.toFixed(0)}% Rel`);
+  if (myTeamData && team.team !== myTeam) {
+    if (
+      team.topStartPos &&
+      team.topStartPos !== '—' &&
+      myTeamData.topStartPos === team.topStartPos
+    ) {
+      verdictParts.push(`Choque Auto vs #${myTeam}`);
+    }
+  }
 
   return (
     <div className="space-y-4">
       {/* Top Breadcrumb + Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href={`${base}/rankings`}>
+        <Link href={`${base}/rankings${seasonSuffix}`}>
           <Button variant="ghost" size="sm">
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Rankings
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Equipos
           </Button>
         </Link>
 
@@ -167,75 +185,108 @@ export default function TeamProfilePage() {
         </div>
       </div>
 
-      {/* FTSee Team Hero Card */}
+      {/* Bento Team Hero Card */}
       <Card className="p-4 sm:p-5 bg-gradient-to-br from-[#131622] via-[#0E1018] to-[#0E1018] border-purple-500/30">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-2xl sm:text-3xl font-black text-white tabular">
-                #{team.team}
-              </span>
-              {cls && (
-                <span
-                  className="rounded-lg px-2.5 py-1 text-xs font-black tabular"
-                  style={{ color: cls.tierColor, background: cls.tierBg }}
-                >
-                  {cls.tier} · {cls.score}
-                </span>
-              )}
-              <span
-                className="rounded-lg px-2 py-0.5 text-xs font-bold"
-                style={{ color: role.color, background: role.bg }}
+          <div className="flex items-start gap-3.5">
+            {heroPhoto ? (
+              <a
+                href={`/api/pit/photo?id=${encodeURIComponent(heroPhoto.photoId)}${
+                  heroPhoto.eventCode ? `&event=${encodeURIComponent(heroPhoto.eventCode)}` : ''
+                }`}
+                target="_blank"
+                rel="noreferrer"
+                title="Abrir foto principal de Pit"
+                className="shrink-0 overflow-hidden rounded-xl border border-[#343B59] bg-[#090A0F] hover:border-purple-400 transition-colors"
               >
-                {role.role}
-              </span>
-              <PercentilePill percentile={team.percentiles?.npOpr ?? team.percentiles?.epa} />
-            </div>
-
-            {name && (
-              <div className="text-base font-bold text-slate-200">
-                {name}
+                <img
+                  src={`/api/pit/photo?id=${encodeURIComponent(heroPhoto.photoId)}${
+                    heroPhoto.eventCode ? `&event=${encodeURIComponent(heroPhoto.eventCode)}` : ''
+                  }`}
+                  alt={`Robot #${team.team}`}
+                  width={84}
+                  height={84}
+                  className="h-20 w-20 sm:h-22 sm:w-22 object-cover"
+                />
+              </a>
+            ) : (
+              <div className="hidden sm:flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[#343B59] bg-[#090A0F]/60 text-slate-400">
+                <Camera className="h-5 w-5" aria-hidden="true" />
+                <span className="mt-1 text-[10px] font-semibold">Sin foto</span>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular">
-              <span>#{team.ftcScout?.rank ?? team.toa?.rank ?? team.rank}</span>
-              <span>·</span>
-              <span>{getTeamRecord(team)}</span>
-              {team.ftcScout?.quickStats?.totRank && (
-                <>
-                  <span>·</span>
-                  <span className="text-sky-300 font-semibold">
-                    Global #{team.ftcScout.quickStats.totRank} ({team.ftcScout.quickStats.totVal?.toFixed(1) ?? '—'})
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-2xl sm:text-3xl font-black text-white tabular">
+                  #{team.team}
+                </span>
+                {cls && (
+                  <span
+                    className="rounded-lg px-2.5 py-1 text-xs font-black tabular"
+                    style={{ color: cls.tierColor, background: cls.tierBg }}
+                  >
+                    {cls.tier} · {cls.score}
                   </span>
-                </>
+                )}
+                <span
+                  className="rounded-lg px-2 py-0.5 text-xs font-bold"
+                  style={{ color: role.color, background: role.bg }}
+                >
+                  {role.role}
+                </span>
+                <PercentilePill percentile={team.percentiles?.npOpr ?? team.percentiles?.epa} />
+              </div>
+
+              {name && (
+                <div className="text-base font-bold text-slate-200 truncate">
+                  {name}
+                </div>
               )}
-              {team.scheduleLuck && (
-                <>
-                  <span>·</span>
-                  <span>
-                    SOS {team.scheduleLuck.sos} ({team.scheduleLuck.luckDelta > 0 ? `+${team.scheduleLuck.luckDelta}` : team.scheduleLuck.luckDelta})
-                  </span>
-                </>
-              )}
+
+              <div className="text-xs font-semibold text-purple-200/90">
+                {verdictParts.join(' · ')}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular">
+                <span>#{team.ftcScout?.rank ?? team.toa?.rank ?? team.rank}</span>
+                <span>·</span>
+                <span>{getTeamRecord(team)}</span>
+                {team.ftcScout?.quickStats?.totRank && (
+                  <>
+                    <span>·</span>
+                    <span className="text-slate-200 font-semibold">
+                      Global #{team.ftcScout.quickStats.totRank} ({team.ftcScout.quickStats.totVal?.toFixed(1) ?? '—'})
+                    </span>
+                  </>
+                )}
+                {team.scheduleLuck && (
+                  <>
+                    <span>·</span>
+                    <span>
+                      SOS {team.scheduleLuck.sos} ({team.scheduleLuck.luckDelta > 0 ? `+${team.scheduleLuck.luckDelta}` : team.scheduleLuck.luckDelta})
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 tabular">
             {[
-              { label: 'npOPR', val: npOpr !== null ? npOpr.toFixed(1) : '—', color: 'text-sky-300' },
-              { label: 'EPA', val: getTeamEpa(team).toFixed(1), color: 'text-white' },
-              { label: 'auOPR', val: auOpr !== null ? auOpr.toFixed(1) : '—', color: 'text-purple-300' },
+              { label: 'npOPR', val: npOpr !== null ? npOpr.toFixed(1) : '—', color: 'text-white' },
+              { label: 'EPA', val: getTeamEpa(team).toFixed(1), color: 'text-slate-200' },
+              { label: 'auOPR', val: auOpr !== null ? auOpr.toFixed(1) : '—', color: 'text-slate-200' },
               { label: 'teOPR', val: teOpr !== null ? teOpr.toFixed(1) : '—', color: 'text-slate-200' },
               {
                 label: 'Piso–Techo',
                 val: team.consistency ? `${team.consistency.floor}–${team.consistency.ceiling}` : '—',
-                color: 'text-amber-300',
+                color: 'text-slate-200',
               },
               {
                 label: 'Rel%',
                 val: rel !== null ? `${rel.toFixed(0)}%` : '—',
-                color: 'text-emerald-400',
+                color: rel !== null && rel < 70 ? 'text-amber-300' : 'text-slate-200',
               },
             ].map((k) => (
               <div key={k.label} className="rounded-lg border border-[#23283D] bg-[#090A0F]/65 px-3 py-2 text-center">
@@ -280,6 +331,27 @@ export default function TeamProfilePage() {
               <PitComparePanel left={team} right={compareTeam} />
             </div>
           )}
+
+          {/* Bento Visuals: Radar + Trend visible right in Resumen */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Radar BIOBUZZ</CardTitle>
+              </CardHeader>
+              <CardContent className="flex justify-center">
+                <TeamRadarChart team={team} compareTeam={compareTeam} allTeams={teams} />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Tendencia por Partido</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <TeamHistoricChart history={team.history} />
+              </CardContent>
+            </Card>
+          </div>
 
           {/* 6-dimension classification breakdown */}
           {cls && (
