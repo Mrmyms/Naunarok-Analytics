@@ -234,6 +234,15 @@ export async function ensureAnalyticsSchema(): Promise<void> {
           UNIQUE (program, season, event_code, team_number)
         )
       `,
+      sql`
+        CREATE TABLE IF NOT EXISTS ftcscout_event_cache (
+          cache_key TEXT PRIMARY KEY,
+          season INTEGER NOT NULL DEFAULT 2026,
+          event_code TEXT NOT NULL,
+          payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `,
     ]);
 
     await Promise.all([
@@ -964,5 +973,50 @@ export async function resetPicklistDraftedInDb(
       AND season = ${season}
       AND event_code = ${normEvent}
       AND tag = 'drafted'
+  `;
+}
+
+export async function readFtcScoutCacheFromDb(
+  eventCode: string,
+  season = 2026
+): Promise<Record<string, any> | null> {
+  const normEvent = normalizeEventCode(eventCode);
+  if (!normEvent) return null;
+  const cacheKey = `${season}:${normEvent}`;
+
+  const rows = await withSchemaFallback(async () => {
+    const sql = getSql();
+    return await sql`
+      SELECT payload
+      FROM ftcscout_event_cache
+      WHERE cache_key = ${cacheKey}
+      LIMIT 1
+    `;
+  });
+
+  const payload = rows[0]?.payload;
+  if (!payload || typeof payload !== 'object') return null;
+  return payload as Record<string, any>;
+}
+
+export async function saveFtcScoutCacheToDb(
+  eventCode: string,
+  season: number,
+  payload: Record<string, any>
+): Promise<void> {
+  const normEvent = normalizeEventCode(eventCode);
+  if (!normEvent || !payload || typeof payload !== 'object') return;
+  const cacheKey = `${season}:${normEvent}`;
+  const payloadJson = JSON.stringify(payload);
+
+  await ensureAnalyticsSchema();
+  const sql = getSql();
+  await sql`
+    INSERT INTO ftcscout_event_cache (cache_key, season, event_code, payload, updated_at)
+    VALUES (${cacheKey}, ${season}, ${normEvent}, ${payloadJson}::jsonb, NOW())
+    ON CONFLICT (cache_key)
+    DO UPDATE SET
+      payload = EXCLUDED.payload,
+      updated_at = NOW()
   `;
 }

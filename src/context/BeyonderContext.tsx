@@ -24,6 +24,7 @@ import {
   getQueuedPicklistMutations,
   setCachedAnalytics,
 } from '@/lib/offlineStore';
+import { EVENT_ANALYTICS_QUERY, queryFTCScoutGraphQL } from '@/lib/ftcscoutShared';
 import type { AnalyticsPayload, PicklistEntry, TeamAnalytics } from '@/lib/types';
 
 const MY_TEAM_STORAGE_KEY = 'beyonder_my_team_v1';
@@ -174,6 +175,7 @@ export function BeyonderProvider({
   }, [cleanEvent]);
 
   const autoTriggeredRef = useRef<Set<string>>(new Set());
+  const ftcScoutSyncedRef = useRef<Set<string>>(new Set());
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const picklistFingerprintRef = useRef<string>('');
   const payloadRef = useRef<AnalyticsPayload | null>(payload);
@@ -321,10 +323,40 @@ export function BeyonderProvider({
     [cleanEvent, season]
   );
 
+  const syncFtcScoutFromBrowser = useCallback(
+    async (targetEvent: string, targetSeason: number): Promise<boolean> => {
+      if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        return false;
+      }
+      try {
+        const data = await queryFTCScoutGraphQL(EVENT_ANALYTICS_QUERY, {
+          season: targetSeason,
+          code: targetEvent,
+        });
+        const rawEvent = data?.eventByCode;
+        if (!rawEvent) return false;
+
+        const saveRes = await fetch('/api/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: targetEvent,
+            season: targetSeason,
+            rawEvent,
+          }),
+        });
+        return saveRes.ok;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
   const refreshAnalytics = useCallback(
     async (
       force = false,
-      opts?: { silent?: boolean }
+      opts?: { silent?: boolean; skipBrowserSync?: boolean }
     ): Promise<AnalyticsPayload | null> => {
       const hasData = Boolean(payloadRef.current);
       if (opts?.silent || hasData) {
@@ -335,6 +367,10 @@ export function BeyonderProvider({
       setError(null);
 
       try {
+        if (force && program === 'FTC' && !opts?.skipBrowserSync) {
+          await syncFtcScoutFromBrowser(cleanEvent, season);
+        }
+
         const qs = new URLSearchParams({
           event: cleanEvent,
           program,
@@ -361,7 +397,7 @@ export function BeyonderProvider({
         setIsRevalidating(false);
       }
     },
-    [applySuccessPayload, cleanEvent, program, season]
+    [applySuccessPayload, cleanEvent, program, season, syncFtcScoutFromBrowser]
   );
 
   const triggerTimestoneRefresh = useCallback(
@@ -519,6 +555,20 @@ export function BeyonderProvider({
         setLoading(false);
         setIsRevalidating(false);
         maybeTriggerAutoTimestone(fullData);
+
+        const syncKey = `${program}:${season}:${cleanEvent}`;
+        if (
+          program === 'FTC' &&
+          (!fullData.ftcScout?.available || (fullData.scheduleMatches?.length ?? 0) === 0) &&
+          !ftcScoutSyncedRef.current.has(syncKey)
+        ) {
+          ftcScoutSyncedRef.current.add(syncKey);
+          syncFtcScoutFromBrowser(cleanEvent, season).then((synced) => {
+            if (synced && seq === reqSeqRef.current) {
+              void refreshAnalytics(true, { silent: true, skipBrowserSync: true });
+            }
+          });
+        }
       } catch (err: any) {
         if (seq !== reqSeqRef.current || controller.signal.aborted) return;
         setLoading(false);

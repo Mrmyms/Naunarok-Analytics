@@ -6,6 +6,7 @@ import { Check, Globe, MapPin, Search, X } from 'lucide-react';
 import { useBeyonder } from '@/context/BeyonderContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
+import { searchFtcScoutEventsDirect } from '@/lib/ftcscoutShared';
 
 interface EventSummaryItem {
   code: string;
@@ -48,9 +49,18 @@ export function EventPickerModal() {
         });
         if (query.trim()) qs.set('q', query.trim());
         const res = await fetch(`/api/event?${qs.toString()}`);
-        const json = await res.json();
-        if (!res.ok || !json.success) throw new Error(json.error || 'Error buscando eventos');
-        setResults(Array.isArray(json.events) ? json.events : []);
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success) {
+          setResults(Array.isArray(json.events) ? json.events : []);
+          return;
+        }
+        // Browser fallback when Vercel IP is blocked by Cloudflare (HTTP 403)
+        const directEvents = await searchFtcScoutEventsDirect({
+          season: targetSeason,
+          q: query.trim(),
+          region: targetRegion,
+        });
+        setResults(directEvents);
       } catch (e: any) {
         setErrMsg(e?.message || 'No se pudo consultar FTCScout');
       } finally {

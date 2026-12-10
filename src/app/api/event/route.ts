@@ -1,39 +1,15 @@
 import { NextResponse } from 'next/server';
+import { readFtcScoutCacheFromDb, saveFtcScoutCacheToDb } from '@/lib/db';
+import {
+  parseRawFtcScoutEvent,
+  queryFTCScoutGraphQL,
+  searchFtcScoutEventsDirect,
+} from '@/lib/ftcscoutShared';
 import { fetchToaEventData } from '@/lib/toa';
 
-const FTCSCOUT_GRAPHQL_URL = 'https://api.ftcscout.org/graphql';
-
-type FTCScoutEventSummary = {
-  code: string;
-  name: string;
-  regionCode: string;
-  start: string;
-  hasMatches: boolean;
+const SERVER_HEADERS = {
+  'User-Agent': 'Naunarok-Beyonder/1.0',
 };
-
-const SEARCH_EVENTS_QUERY = `
-  query SearchEvents($season: Int!, $searchText: String, $region: RegionOption, $limit: Int) {
-    eventsSearch(season: $season, searchText: $searchText, region: $region, limit: $limit) {
-      code
-      name
-      regionCode
-      start
-      hasMatches
-    }
-  }
-`;
-
-const EVENT_SUMMARY_BY_CODE_QUERY = `
-  query EventSummary($season: Int!, $code: String!) {
-    eventByCode(season: $season, code: $code) {
-      code
-      name
-      regionCode
-      start
-      hasMatches
-    }
-  }
-`;
 
 const EVENT_BY_CODE_QUERY = `
   query EventMatches($season: Int!, $code: String!) {
@@ -93,49 +69,8 @@ const EVENT_BY_CODE_QUERY = `
   }
 `;
 
-function normalizeText(str: string): string {
-  return str
-    .trim()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 async function queryFTCScout(query: string, variables: Record<string, unknown>) {
-  const res = await fetch(FTCSCOUT_GRAPHQL_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, variables }),
-    next: { revalidate: 60 },
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} al consultar FTCScout`);
-  const json = await res.json();
-  if (json.errors?.length) throw new Error(json.errors[0].message || 'Error en FTCScout');
-  return json.data;
-}
-
-async function safeEventSummaryByCode(
-  season: number,
-  code: string
-): Promise<FTCScoutEventSummary | null> {
-  try {
-    const data = await queryFTCScout(EVENT_SUMMARY_BY_CODE_QUERY, { season, code });
-    return data?.eventByCode || null;
-  } catch {
-    return null;
-  }
-}
-
-function dedupeEvents(list: FTCScoutEventSummary[]): FTCScoutEventSummary[] {
-  const seen = new Set<string>();
-  const result: FTCScoutEventSummary[] = [];
-  for (const ev of list) {
-    if (!ev?.code || seen.has(ev.code)) continue;
-    seen.add(ev.code);
-    result.push(ev);
-  }
-  return result;
+  return queryFTCScoutGraphQL(query, variables, SERVER_HEADERS);
 }
 
 export async function GET(request: Request) {
@@ -146,75 +81,16 @@ export async function GET(request: Request) {
 
     if (action === 'search') {
       const q = (searchParams.get('q') || '').trim();
-      const rawRegion = (searchParams.get('region') || '').trim().toUpperCase();
-      const region = rawRegion && rawRegion !== 'ALL' ? rawRegion : '';
-      const looksLikeCode = /^[A-Za-z0-9_-]{3,16}$/.test(q);
-      const qNorm = normalizeText(q);
-
-      if (region) {
-        const [regionData, exactEvent] = await Promise.all([
-          queryFTCScout(SEARCH_EVENTS_QUERY, {
-            season,
-            searchText: null,
-            region,
-            limit: 50,
-          }),
-          looksLikeCode ? safeEventSummaryByCode(season, q.toUpperCase()) : Promise.resolve(null),
-        ]);
-
-        const regionEvents: FTCScoutEventSummary[] = (regionData?.eventsSearch || [])
-          .slice()
-          .sort((a: FTCScoutEventSummary, b: FTCScoutEventSummary) =>
-            String(a.start || '').localeCompare(String(b.start || ''))
-          );
-
-        const filtered = qNorm
-          ? regionEvents.filter((ev) => {
-              const haystack = normalizeText(`${ev.code} ${ev.name} ${ev.regionCode}`);
-              return haystack.includes(qNorm);
-            })
-          : regionEvents;
-
-        return NextResponse.json(
-          {
-            success: true,
-            events: dedupeEvents([...(exactEvent ? [exactEvent] : []), ...filtered]),
-          },
-          {
-            headers: {
-              'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-            },
-          }
-        );
-      }
-
-      const [globalData, exactEvent, mxData] = await Promise.all([
-        queryFTCScout(SEARCH_EVENTS_QUERY, {
-          season,
-          searchText: q || null,
-          region: null,
-          limit: 20,
-        }),
-        looksLikeCode ? safeEventSummaryByCode(season, q.toUpperCase()) : Promise.resolve(null),
-        qNorm === 'mexico'
-          ? queryFTCScout(SEARCH_EVENTS_QUERY, {
-              season,
-              searchText: null,
-              region: 'MX',
-              limit: 50,
-            })
-          : Promise.resolve(null),
-      ]);
+      const region = (searchParams.get('region') || '').trim();
+      const events = await searchFtcScoutEventsDirect({
+        season,
+        q,
+        region,
+        extraHeaders: SERVER_HEADERS,
+      });
 
       return NextResponse.json(
-        {
-          success: true,
-          events: dedupeEvents([
-            ...(exactEvent ? [exactEvent] : []),
-            ...(mxData?.eventsSearch || []),
-            ...(globalData?.eventsSearch || []),
-          ]),
-        },
+        { success: true, events },
         {
           headers: {
             'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
@@ -308,6 +184,27 @@ export async function GET(request: Request) {
     }
 
     if (!ftcScoutData?.eventByCode) {
+      const cached = await readFtcScoutCacheFromDb(code, season).catch(() => null);
+      if (cached && cached.available) {
+        return NextResponse.json({
+          success: true,
+          source: 'ftcscout-cache',
+          event: {
+            code: cached.eventCode || code,
+            name: cached.eventName || code,
+            season: cached.season || season,
+            timezone: null,
+            hasMatches: Array.isArray(cached.matches) && cached.matches.length > 0,
+          },
+          teams: (Array.isArray(cached.teamEntries) ? cached.teamEntries : []).map(
+            ([teamNumber, st]: [number, any]) => ({
+              teamNumber,
+              name: String(st?.teamName || `Equipo ${teamNumber}`).trim(),
+            })
+          ),
+          matches: cached.matches || [],
+        });
+      }
       return NextResponse.json({ success: false, error: `Evento ${code} no encontrado` }, { status: 404 });
     }
     return NextResponse.json(
@@ -337,5 +234,33 @@ export async function GET(request: Request) {
     );
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Error FTCScout' }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const code = String(body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const season = Number(body?.season) >= 2020 ? Math.round(Number(body.season)) : 2026;
+    const rawEvent = body?.rawEvent;
+
+    if (!code || !rawEvent || typeof rawEvent !== 'object') {
+      return NextResponse.json({ success: false, error: 'Datos de evento inválidos' }, { status: 400 });
+    }
+
+    const parsed = parseRawFtcScoutEvent(rawEvent, code, season);
+    await saveFtcScoutCacheToDb(code, season, parsed);
+
+    return NextResponse.json({
+      success: true,
+      eventCode: parsed.eventCode,
+      teamsCount: parsed.teamEntries.length,
+      matchesCount: parsed.matches.length,
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { success: false, error: error?.message || 'Error guardando caché de FTCScout' },
+      { status: 500 }
+    );
   }
 }
