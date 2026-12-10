@@ -2164,7 +2164,7 @@ def connect_neon(database_url: Optional[str] = None) -> Any:
         (database_url or "").strip()
         or os.environ.get("DATABASE_URL", "").strip()
         or os.environ.get("POSTGRES_URL", "").strip()
-    )
+    ).strip("'\"")
     if not url:
         raise RuntimeError(
             "Falta DATABASE_URL (o POSTGRES_URL) en el entorno o .env.local para conectar con Neon."
@@ -2450,6 +2450,46 @@ def _db_rows_to_scouting_df(rows: Iterable[Tuple[Any, ...]]) -> pd.DataFrame:
     return df.drop(columns=["_row_order"]).reset_index(drop=True)
 
 
+def _load_ftcscout_cache_from_db(
+    conn: Any,
+    event_code: str,
+    season: int = FTCSCOUT_SEASON,
+) -> Optional[Dict[str, Any]]:
+    """Lee el respaldo de ``ftcscout_event_cache`` en Neon si FTCScout directo falla."""
+    norm_event = event_code.strip().upper()
+    if not norm_event:
+        return None
+    cache_key = f"{int(season)}:{norm_event}"
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM ftcscout_event_cache WHERE cache_key = %s LIMIT 1",
+                (cache_key,),
+            )
+            row = cur.fetchone()
+    except Exception:
+        return None
+    if not row or not row[0]:
+        return None
+    payload = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+    if not isinstance(payload, dict) or not payload.get("available"):
+        return None
+    teams = []
+    for entry in payload.get("teamEntries") or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            tid = int(to_numeric_safe(entry[0], 0))
+            meta = entry[1] if isinstance(entry[1], dict) else {}
+            if tid > 0:
+                teams.append({"teamNumber": tid, "team": {"name": meta.get("teamName") or f"Equipo {tid}"}})
+    print(f"[INFO] [{norm_event}] Usando respaldo de ftcscout_event_cache en Neon ({len(payload.get('matches') or [])} matches).")
+    return {
+        "code": payload.get("eventCode") or norm_event,
+        "name": payload.get("eventName") or norm_event,
+        "teams": teams,
+        "matches": payload.get("matches") or [],
+    }
+
+
 def load_event_data_from_db(
     conn: Any,
     event_code: str,
@@ -2492,6 +2532,8 @@ def load_event_data_from_db(
     if use_ftcscout:
         lookup_code = (ftcscout_code or norm_event).strip().upper()
         ftc_data = fetch_ftcscout_event(lookup_code, season=season)
+        if ftc_data is None:
+            ftc_data = _load_ftcscout_cache_from_db(conn, lookup_code, season=season)
     ftc_found = ftc_data is not None
 
     ftc_teams_df = (
