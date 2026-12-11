@@ -443,7 +443,27 @@ export async function fetchMatchScoutingFromDb(
         ...(program === 'FRC'
           ? {
               frcMetrics: {
+                preload: (['BLOCK', 'DISC', 'NONE'].includes(String(m.preload || '').toUpperCase())
+                  ? String(m.preload).toUpperCase()
+                  : 'NONE') as 'NONE' | 'BLOCK' | 'DISC',
                 autoMove: toBool(m.autoMove),
+                autoBlocks: toNum(m.autoBlocks),
+                autoDiscsLvl1: toNum(m.autoDiscsLvl1),
+                autoDiscsLvl2: toNum(m.autoDiscsLvl2),
+                teleBlocks: toNum(m.teleBlocks),
+                teleBlocksDouble: toNum(m.teleBlocksDouble),
+                forgeLvl1: toNum(m.forgeLvl1),
+                forgeLvl2: toNum(m.forgeLvl2),
+                forgeLvl3: toNum(m.forgeLvl3),
+                teleDiscsLvl1: toNum(m.teleDiscsLvl1),
+                teleDiscsLvl2: toNum(m.teleDiscsLvl2),
+                throneLevel: (['LVL2', 'LVL1', 'NONE'].includes(
+                  String(m.throneLevel ?? m.endgameLevel ?? '').toUpperCase()
+                )
+                  ? String(m.throneLevel ?? m.endgameLevel).toUpperCase()
+                  : 'NONE') as 'NONE' | 'LVL1' | 'LVL2',
+                throneCoopClimb: toBool(m.throneCoopClimb),
+                doublePointsTriggered: toBool(m.doublePointsTriggered),
                 crossMidfield: toBool(m.crossMidfield),
                 autoNvl1: toBool(m.autoNvl1),
                 gloton: toBool(m.gloton),
@@ -703,11 +723,19 @@ export async function fetchPitProfilesFromDb(
       chassisType: String(r.chassis_type ?? '').trim(),
       weightLb: toOptNum(r.weight_lb),
       intakeType: String(specs.intakeType ?? '').trim(),
-      capacity: String(specs.capacity ?? '').trim(),
-      hiveMech: String(specs.hiveMech ?? '').trim(),
-      flowerMech: String(specs.flowerMech ?? '').trim(),
-      autoRoutines: splitStrArray(specs.autoRoutines),
-      autoSide: String(specs.autoSide ?? '').trim(),
+      capacity: String(specs.capacity ?? specs.fuelCapacity ?? '').trim(),
+      hiveMech: String(specs.hiveMech ?? specs.forgeMech ?? specs.shooterMech ?? '').trim(),
+      flowerMech: String(specs.flowerMech ?? specs.armoryMech ?? '').trim(),
+      autoRoutines: splitStrArray(specs.autoRoutines).length > 0
+        ? splitStrArray(specs.autoRoutines)
+        : [
+            specs.autoBlocks ? 'Auto Blocks' : '',
+            specs.autoDiscs ? 'Auto Discs' : '',
+            specs.preferredPreload && specs.preferredPreload !== 'NONE'
+              ? `Preload ${specs.preferredPreload}`
+              : '',
+          ].filter(Boolean),
+      autoSide: String(specs.autoSide ?? specs.maxThroneLevel ?? '').trim(),
       sensorsVision: splitStrArray(specs.sensorsVision),
       claimedAutoPoints: toNum(specs.claimedAutoPoints, 0),
       driverHours: String(r.driver_hours ?? '').trim(),

@@ -77,14 +77,14 @@ function solveLinearSystem(A: number[][], b: number[]): number[] {
 }
 
 export function computeOprDprFromMatches(
-  matches: PlayedMatchScoreInput[]
+  matches: PlayedMatchScoreInput[],
+  allow1v1 = false
 ): Map<number, OprDprStat> {
   const validMatches = matches.filter(
     (m) =>
       m.red1 > 0 &&
-      m.red2 > 0 &&
       m.blue1 > 0 &&
-      m.blue2 > 0 &&
+      (allow1v1 || (m.red2 > 0 && m.blue2 > 0)) &&
       Number.isFinite(m.redScore) &&
       Number.isFinite(m.blueScore)
   );
@@ -210,14 +210,14 @@ function solveCenteredRidge(
 
 export function computeBoprFromMatches(
   matches: BoprMatchInput[],
-  source: 'toa' | 'ftcscout' | 'timestone' | 'local'
+  source: 'toa' | 'ftcscout' | 'timestone' | 'local',
+  allow1v1 = false
 ): { map: Map<number, BoprMetrics>; lambdaUsed: number } {
   const validMatches = matches.filter(
     (m) =>
       m.red1 > 0 &&
-      m.red2 > 0 &&
       m.blue1 > 0 &&
-      m.blue2 > 0 &&
+      (allow1v1 || (m.red2 > 0 && m.blue2 > 0)) &&
       Number.isFinite(m.redNpScore) &&
       Number.isFinite(m.blueNpScore)
   );

@@ -20,6 +20,7 @@ export function EventPickerModal() {
   const router = useRouter();
   const {
     eventCode,
+    program,
     season,
     setSeason,
     payload,
@@ -74,13 +75,18 @@ export function EventPickerModal() {
     if (eventPickerOpen) {
       prevFocusRef.current = document.activeElement as HTMLElement | null;
       setCodeInput('');
-      runSearch(season, region, '');
+      if (program === 'FTC') {
+        runSearch(season, region, '');
+      } else {
+        setResults([]);
+        setErrMsg(null);
+      }
       requestAnimationFrame(() => inputRef.current?.focus());
     } else if (prevFocusRef.current) {
       prevFocusRef.current.focus?.();
       prevFocusRef.current = null;
     }
-  }, [eventPickerOpen, region, runSearch, season]);
+  }, [eventPickerOpen, program, region, runSearch, season]);
 
   useEffect(() => {
     if (!eventPickerOpen) return;
@@ -124,7 +130,9 @@ export function EventPickerModal() {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[#23283D] px-5 py-3">
-          <h2 className="text-sm font-bold text-white">Eventos FTC</h2>
+          <h2 className="text-sm font-bold text-white">
+            {program === 'FRC' ? 'Eventos HAR 2026' : 'Eventos FTC'}
+          </h2>
           <button
             type="button"
             aria-label="Cerrar selector de eventos"
@@ -136,6 +144,18 @@ export function EventPickerModal() {
         </div>
 
         <div className="space-y-3.5 p-5">
+          {program === 'FRC' && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => goToEvent('HAR2026')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+              >
+                + Abrir HAR2026 (Reto Interno HAR 2026)
+              </button>
+            </div>
+          )}
+
           {localEvents.length > 0 && (
             <div>
               <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">

@@ -142,7 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="flex items-center gap-2.5 group rounded-lg px-1.5 py-1 hover:bg-[#131622] transition-colors"
                 aria-expanded={brandMenuOpen}
                 aria-haspopup="menu"
-                title="Cambiar entre FTC y FRC"
+                title="Cambiar entre FTC BIOBUZZ y HAR 2026"
               >
                 <img
                   src="/beyonder-logo.svg"
@@ -164,7 +164,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           : 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
                       )}
                     >
-                      {program}
+                      {program === 'FRC' ? 'HAR 2026' : 'FTC'}
                     </span>
                     <ChevronDown
                       className={cn(
@@ -194,8 +194,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         },
                         {
                           id: 'FRC' as const,
-                          title: 'FRC • REBUILT',
-                          desc: '3v3 • Datos locales + Timestone FRC',
+                          title: 'HAR 2026 • DOOMSDAY',
+                          desc: '1v1 / 2v2 • Reto Interno HAR 2026 + Timestone',
                         },
                       ]
                     ).map((item) => {

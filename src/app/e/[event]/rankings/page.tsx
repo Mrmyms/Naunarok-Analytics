@@ -562,8 +562,8 @@ export default function RankingsPage() {
                         <SortHeader label="EPA Net" k="epa" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                         <SortHeader label="Auto" k="auto" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                         <SortHeader label="Teleop" k="tele" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
-                        <SortHeader label="Balancín" k="balancin" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
-                        <SortHeader label="Flor" k="flor" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
+                        <SortHeader label={payload?.program === 'FRC' ? 'Forge (Blk)' : 'Balancín'} k="balancin" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
+                        <SortHeader label={payload?.program === 'FRC' ? 'Armory (Dsc)' : 'Flor'} k="flor" sortKey={sortKey} sortAsc={sortAsc} onSort={handleSort} />
                         <th className="px-2 py-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400">
                           Tend.
                         </th>

@@ -388,15 +388,29 @@ export async function buildAnalyticsPayload(opts: {
           byMatch.set(m.match, bucket);
         }
 
+        const sumAllianceByTeam = (recs: MatchRecord[]) => {
+          const byTeam = new Map<number, MatchRecord[]>();
+          for (const r of recs) {
+            const arr = byTeam.get(r.team) || [];
+            arr.push(r);
+            byTeam.set(r.team, arr);
+          }
+          let autoSum = 0;
+          let teleSum = 0;
+          for (const arr of byTeam.values()) {
+            autoSum += medianVal(arr.map((r) => r.autoScore));
+            teleSum += medianVal(arr.map((r) => r.teleScore));
+          }
+          return { autoSum, teleSum };
+        };
+
         const localFrcMatches = Array.from(byMatch.entries())
           .sort((a, b) => a[0] - b[0])
           .map(([matchNum, b]) => {
             const redTeams = Array.from(new Set(b.red.map((r) => r.team))).slice(0, 3);
             const blueTeams = Array.from(new Set(b.blue.map((r) => r.team))).slice(0, 3);
-            const redAuto = medianVal(b.red.map((r) => r.frcMetrics?.allianceAutoScore ?? r.autoScore));
-            const redTele = medianVal(b.red.map((r) => r.frcMetrics?.allianceTeleScore ?? r.teleScore));
-            const blueAuto = medianVal(b.blue.map((r) => r.frcMetrics?.allianceAutoScore ?? r.autoScore));
-            const blueTele = medianVal(b.blue.map((r) => r.frcMetrics?.allianceTeleScore ?? r.teleScore));
+            const redTotals = sumAllianceByTeam(b.red);
+            const blueTotals = sumAllianceByTeam(b.blue);
             return {
               matchNum,
               red1: redTeams[0] || 0,
@@ -405,18 +419,18 @@ export async function buildAnalyticsPayload(opts: {
               blue1: blueTeams[0] || 0,
               blue2: blueTeams[1] || 0,
               blue3: blueTeams[2] || 0,
-              redAuto,
-              redTele,
-              blueAuto,
-              blueTele,
-              redNpScore: redAuto + redTele,
-              blueNpScore: blueAuto + blueTele,
+              redAuto: redTotals.autoSum,
+              redTele: redTotals.teleSum,
+              blueAuto: blueTotals.autoSum,
+              blueTele: blueTotals.teleSum,
+              redNpScore: redTotals.autoSum + redTotals.teleSum,
+              blueNpScore: blueTotals.autoSum + blueTotals.teleSum,
             };
           })
-          .filter((m) => m.red1 > 0 && m.red2 > 0 && m.blue1 > 0 && m.blue2 > 0);
+          .filter((m) => m.red1 > 0 && m.blue1 > 0);
 
         if (localFrcMatches.length > 0) {
-          boprResult = computeBoprFromMatches(localFrcMatches, 'local');
+          boprResult = computeBoprFromMatches(localFrcMatches, 'local', true);
           if (timestone.matches.length === 0) {
             timestone.matches = localFrcMatches.map((m) => ({
               evento: resolvedEvent,
@@ -612,12 +626,30 @@ export async function buildAnalyticsPayload(opts: {
     const epaNetAvg = avg((m) => m.netScore);
     const autoAvg = avg((m) => m.autoScore);
     const teleAvg = avg((m) => m.teleScore);
-    const balancinAutoAvg = avg((m) => m.autoHivePollen + m.autoHiveNectar);
-    const balancinTeleAvg = avg((m) => m.teleopHivePollen + m.teleopHiveNectar);
-    const florAvg = avg(
-      (m) => m.autoFlowerPollen + m.autoFlowerNectar + m.teleopFlowerPollen + m.teleopFlowerNectar
-    );
-    const gardenAvg = avg((m) => m.gardenElements);
+    const isHar = program === 'FRC';
+    const balancinAutoAvg = isHar
+      ? avg((m) => m.frcMetrics?.autoBlocks ?? 0)
+      : avg((m) => m.autoHivePollen + m.autoHiveNectar);
+    const balancinTeleAvg = isHar
+      ? avg((m) => (m.frcMetrics?.teleBlocks ?? 0) + (m.frcMetrics?.teleBlocksDouble ?? 0))
+      : avg((m) => m.teleopHivePollen + m.teleopHiveNectar);
+    const florAvg = isHar
+      ? avg(
+          (m) =>
+            (m.frcMetrics?.autoDiscsLvl1 ?? 0) +
+            (m.frcMetrics?.autoDiscsLvl2 ?? 0) +
+            (m.frcMetrics?.teleDiscsLvl1 ?? 0) +
+            (m.frcMetrics?.teleDiscsLvl2 ?? 0)
+        )
+      : avg((m) => m.autoFlowerPollen + m.autoFlowerNectar + m.teleopFlowerPollen + m.teleopFlowerNectar);
+    const gardenAvg = isHar
+      ? avg(
+          (m) =>
+            (m.frcMetrics?.forgeLvl1 ?? 0) +
+            (m.frcMetrics?.forgeLvl2 ?? 0) +
+            (m.frcMetrics?.forgeLvl3 ?? 0)
+        )
+      : avg((m) => m.gardenElements);
     const flowersOwnedAvg = Math.round(avg((m) => m.flowerOwnedCount) * 10) / 10;
     const flowerControlPct = pct((m) => m.flowerOwnedCount > 0);
     const reliabilityPct = pct((m) => m.status === '100% Operativo');
@@ -654,15 +686,29 @@ export async function buildAnalyticsPayload(opts: {
       teleHiveNectarAvg: Math.round(avg((m) => m.teleopHiveNectar) * 10) / 10,
       teleFlowerPollenAvg: Math.round(avg((m) => m.teleopFlowerPollen) * 10) / 10,
       teleFlowerNectarAvg: Math.round(avg((m) => m.teleopFlowerNectar) * 10) / 10,
-      autoLeavePct: pct((m) => m.autoLeave),
+      autoLeavePct: isHar ? pct((m) => Boolean(m.frcMetrics?.autoMove)) : pct((m) => m.autoLeave),
       autoParkPct: pct((m) => m.autoPark),
-      endgameParkPct: pct((m) => m.teleopPark),
+      endgameParkPct: isHar
+        ? pct((m) => {
+            const tl = m.frcMetrics?.throneLevel ?? m.frcMetrics?.endgameLevel ?? 'NONE';
+            return tl === 'LVL1' || tl === 'LVL2';
+          })
+        : pct((m) => m.teleopPark),
       bottomNectarPct: pct((m) => m.bottomNectar),
       gardenDescorePct: pct((m) => m.gardenDescore),
-      swarmPtsAvg:
-        Math.round(
-          avg((m) => (m.autoLeave ? 3 : 0) + (m.autoPark ? 5 : 0) + (m.teleopPark ? 5 : 0)) * 10
-        ) / 10,
+      swarmPtsAvg: isHar
+        ? Math.round(
+            avg((m) => {
+              const tl = m.frcMetrics?.throneLevel ?? m.frcMetrics?.endgameLevel ?? 'NONE';
+              const coop = Boolean(m.frcMetrics?.throneCoopClimb);
+              if (tl === 'LVL2') return coop ? 100 : 50;
+              if (tl === 'LVL1') return coop ? 50 : 20;
+              return 0;
+            }) * 10
+          ) / 10
+        : Math.round(
+            avg((m) => (m.autoLeave ? 3 : 0) + (m.autoPark ? 5 : 0) + (m.teleopPark ? 5 : 0)) * 10
+          ) / 10,
       topStartPos,
       positions,
       sidePositions,
@@ -751,18 +797,41 @@ export async function buildAnalyticsPayload(opts: {
         ? {
             frc: {
               autoMovePct: pct((m) => Boolean(m.frcMetrics?.autoMove)),
+              autoBlocksAvg: Math.round(avg((m) => m.frcMetrics?.autoBlocks ?? 0) * 10) / 10,
+              teleBlocksAvg:
+                Math.round(
+                  avg((m) => (m.frcMetrics?.teleBlocks ?? 0) + (m.frcMetrics?.teleBlocksDouble ?? 0)) * 10
+                ) / 10,
+              autoDiscsAvg:
+                Math.round(
+                  avg((m) => (m.frcMetrics?.autoDiscsLvl1 ?? 0) + (m.frcMetrics?.autoDiscsLvl2 ?? 0)) * 10
+                ) / 10,
+              teleDiscsAvg:
+                Math.round(
+                  avg((m) => (m.frcMetrics?.teleDiscsLvl1 ?? 0) + (m.frcMetrics?.teleDiscsLvl2 ?? 0)) * 10
+                ) / 10,
+              doublePointsPct: pct((m) => Boolean(m.frcMetrics?.doublePointsTriggered)),
               crossMidfieldPct: pct((m) => Boolean(m.frcMetrics?.crossMidfield)),
               autoNvl1Pct: pct((m) => Boolean(m.frcMetrics?.autoNvl1)),
               glotonPct: pct((m) => Boolean(m.frcMetrics?.gloton)),
               shooterPct: pct((m) => Boolean(m.frcMetrics?.shooter)),
               endgameNvl3Pct: pct((m) => m.frcMetrics?.endgameLevel === 'NVL3'),
-              endgameNvl2Pct: pct((m) => m.frcMetrics?.endgameLevel === 'NVL2'),
-              endgameNvl1Pct: pct((m) => m.frcMetrics?.endgameLevel === 'NVL1'),
-              endgameNonePct: pct((m) => (m.frcMetrics?.endgameLevel ?? 'NONE') === 'NONE'),
+              endgameNvl2Pct: pct(
+                (m) => (m.frcMetrics?.throneLevel ?? m.frcMetrics?.endgameLevel) === 'LVL2'
+              ),
+              endgameNvl1Pct: pct(
+                (m) => (m.frcMetrics?.throneLevel ?? m.frcMetrics?.endgameLevel) === 'LVL1'
+              ),
+              endgameNonePct: pct(
+                (m) => (m.frcMetrics?.throneLevel ?? m.frcMetrics?.endgameLevel ?? 'NONE') === 'NONE'
+              ),
               endgameAvgPts:
                 Math.round(
                   avg((m) => {
-                    const lvl = m.frcMetrics?.endgameLevel;
+                    const lvl = m.frcMetrics?.throneLevel ?? m.frcMetrics?.endgameLevel;
+                    const coop = Boolean(m.frcMetrics?.throneCoopClimb);
+                    if (lvl === 'LVL2') return coop ? 100 : 50;
+                    if (lvl === 'LVL1') return coop ? 50 : 20;
                     if (lvl === 'NVL3') return 30;
                     if (lvl === 'NVL2') return 20;
                     if (lvl === 'NVL1') return 10;

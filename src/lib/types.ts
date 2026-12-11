@@ -33,7 +33,21 @@ export interface MatchRecord {
   foulsScore: number;
   netScore: number;
   frcMetrics?: {
+    preload?: 'NONE' | 'BLOCK' | 'DISC';
     autoMove: boolean;
+    autoBlocks?: number;
+    autoDiscsLvl1?: number;
+    autoDiscsLvl2?: number;
+    teleBlocks?: number;
+    teleBlocksDouble?: number;
+    forgeLvl1?: number;
+    forgeLvl2?: number;
+    forgeLvl3?: number;
+    teleDiscsLvl1?: number;
+    teleDiscsLvl2?: number;
+    throneLevel?: 'NONE' | 'LVL1' | 'LVL2';
+    throneCoopClimb?: boolean;
+    doublePointsTriggered?: boolean;
     crossMidfield: boolean;
     autoNvl1: boolean;
     gloton: boolean;
@@ -161,6 +175,11 @@ export interface PitProfile {
 
 export interface FrcTeamStats {
   autoMovePct: number;
+  autoBlocksAvg?: number;
+  teleBlocksAvg?: number;
+  autoDiscsAvg?: number;
+  teleDiscsAvg?: number;
+  doublePointsPct?: number;
   crossMidfieldPct: number;
   autoNvl1Pct: number;
   glotonPct: number;
